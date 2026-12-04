@@ -92,10 +92,12 @@ class AiConfigTest {
                 "app.ai.gemini.connect-timeout=3s",
                 "app.ai.gemini.read-timeout=45s",
                 "app.ai.gemini.max-output-tokens=2048",
-                "app.ai.gemini.base-url=https://example.com/v1/"
+                "app.ai.gemini.base-url=https://example.com/v1/",
+                "app.ai.gemini.thinking-level=LOW"
         ).run(ctx -> {
             AiProperties.Gemini g = ctx.getBean(AiProperties.class).gemini();
 
+            assertThat(g.thinkingLevel()).isEqualTo("low");
             assertThat(g.model()).isEqualTo("m2");
             assertThat(g.connectTimeout()).isEqualTo(Duration.ofSeconds(3));
             assertThat(g.readTimeout()).isEqualTo(Duration.ofSeconds(45));

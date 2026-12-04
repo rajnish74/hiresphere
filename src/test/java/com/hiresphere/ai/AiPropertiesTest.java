@@ -80,4 +80,17 @@ class AiPropertiesTest {
         assertThat(g.readTimeout()).isEqualTo(Duration.ofSeconds(9));
         assertThat(g.maxOutputTokens()).isEqualTo(256);
     }
+
+    @Test
+    void thinkingLevelShouldBeNormalisedAndOptional() {
+        assertThat(new AiProperties.Gemini("k", "m", null, null, null, 0, "  LOW ").thinkingLevel()).isEqualTo("low");
+        assertThat(new AiProperties.Gemini("k", "m", null, null, null, 0, null).thinkingLevel()).isEmpty();
+        assertThat(gemini("k", "m").thinkingLevel()).isEmpty();
+    }
+
+    @Test
+    void anUnknownThinkingLevelShouldBeRejectedAtStartup() {
+        assertThatThrownBy(() -> new AiProperties.Gemini("k", "m", null, null, null, 0, "turbo"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("thinking-level");
+    }
 }

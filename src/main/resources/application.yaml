@@ -1,3 +1,4 @@
+
 spring:
   application:
     name: hiresphere
@@ -66,10 +67,12 @@ app:
     access-token-minutes: 15
     refresh-token-days: 7
     issuer: hiresphere
+
   security:
     login:
       max-attempts: 5
       block-minutes: 15
+
   storage:
     type: ${STORAGE_TYPE:local}
     base-dir: ${STORAGE_DIR:./uploads/resumes}
@@ -84,11 +87,12 @@ app:
       model: ${GEMINI_MODEL:}
       base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
       connect-timeout: 5s
-      read-timeout: 30s
-      max-output-tokens: 1024
+      read-timeout: ${APP_AI_GEMINI_READ_TIMEOUT:30s}
+      max-output-tokens: ${APP_AI_GEMINI_MAX_OUTPUT_TOKENS:2048}
+      thinking-level: ${GEMINI_THINKING_LEVEL:}
 
     resilience:
-      max-attempts: 3
+      max-attempts: ${APP_AI_RESILIENCE_MAX_ATTEMPTS:2}
       initial-backoff: 500ms
       max-backoff: 4s
       total-budget: 45s
@@ -105,18 +109,19 @@ app:
       cache-max-entries: 500
       usage-retention-days: 90
 
-
   mail:
     enabled: ${MAIL_ENABLED:true}
     from: ${MAIL_FROM:HireSphere <no-reply@hiresphere.local>}
     frontend-url: ${FRONTEND_URL:http://localhost:3000}
     max-attempts: 3
     retry-delay-ms: 1000
+
   auth-tokens:
     reset-ttl-minutes: 30
     verification-ttl-hours: 24
     request-limit: 3
     request-window-minutes: 15
+
   admin:
     email: ${ADMIN_EMAIL:}
     password: ${ADMIN_PASSWORD:}

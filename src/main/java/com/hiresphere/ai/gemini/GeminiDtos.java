@@ -27,7 +27,11 @@ public final class GeminiDtos {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record GenerationConfig(Double temperature, Integer maxOutputTokens, String responseMimeType,
-                                   Map<String, Object> responseJsonSchema) {
+                                   Map<String, Object> responseJsonSchema, ThinkingConfig thinkingConfig) {
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record ThinkingConfig(String thinkingLevel) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

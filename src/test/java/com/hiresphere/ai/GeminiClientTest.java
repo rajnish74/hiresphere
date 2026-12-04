@@ -229,4 +229,25 @@ class GeminiClientTest {
                     assertThat(e.getDetail()).doesNotContain("secret-key");
                 });
     }
+
+    @Test
+    void thinkingShouldBeLeftAloneByDefaultAndSentWhenAConfiguredLevelExists() {
+        server.expect(requestTo(URL))
+                .andExpect(jsonPath("$.generationConfig.thinkingConfig").doesNotExist())
+                .andRespond(withSuccess(PONG, MediaType.APPLICATION_JSON));
+        client.generate(AiRequest.text(null, "hi"));
+        server.verify();
+
+        RestClient.Builder builder = RestClient.builder().baseUrl(BASE);
+        MockRestServiceServer other = MockRestServiceServer.bindTo(builder).build();
+        AiProperties props = new AiProperties(true, new AiProperties.Gemini("secret-key", "test-model", BASE,
+                Duration.ofSeconds(1), Duration.ofSeconds(1), 1024, "low"));
+        other.expect(requestTo(URL))
+                .andExpect(jsonPath("$.generationConfig.thinkingConfig.thinkingLevel").value("low"))
+                .andRespond(withSuccess(PONG, MediaType.APPLICATION_JSON));
+
+        new GeminiClient(builder.build(), props).generate(AiRequest.text(null, "hi"));
+
+        other.verify();
+    }
 }
