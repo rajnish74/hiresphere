@@ -1,5 +1,7 @@
 package com.hiresphere.notification.stream;
 
+import com.hiresphere.realtime.SseClusterPublisher;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -24,14 +26,21 @@ public class NotificationStreamHub {
 
     private final Map<Long, Deque<SseEmitter>> connections = new ConcurrentHashMap<>();
     private final Supplier<SseEmitter> emitterFactory;
+    private final ObjectProvider<SseClusterPublisher> clusterPublisher;
 
     @Autowired
-    public NotificationStreamHub() {
-        this(() -> new SseEmitter(TIMEOUT_MS));
+    public NotificationStreamHub(ObjectProvider<SseClusterPublisher> clusterPublisher) {
+        this(() -> new SseEmitter(TIMEOUT_MS), clusterPublisher);
     }
 
     public NotificationStreamHub(Supplier<SseEmitter> emitterFactory) {
+        this(emitterFactory, null);
+    }
+
+    private NotificationStreamHub(Supplier<SseEmitter> emitterFactory,
+                                  ObjectProvider<SseClusterPublisher> clusterPublisher) {
         this.emitterFactory = emitterFactory;
+        this.clusterPublisher = clusterPublisher;
     }
 
     public SseEmitter register(Long userId) {
@@ -56,13 +65,22 @@ public class NotificationStreamHub {
             deque.addLast(emitter);
             return deque;
         });
-        evicted.forEach(SseEmitter::complete);   // compute ke bahar: callbacks wapas isi map ko chhoo sakte hain
+        evicted.forEach(SseEmitter::complete);
 
         send(userId, emitter, () -> SseEmitter.event().name("ready").data("ok"));
         return emitter;
     }
 
     public void nudge(Long userId) {
+        SseClusterPublisher pub = clusterPublisher != null ? clusterPublisher.getIfAvailable() : null;
+        if (pub != null) {
+            pub.publishNudge(userId);
+        } else {
+            deliverLocalNudge(userId);
+        }
+    }
+
+    public void deliverLocalNudge(Long userId) {
         sendToUser(userId, () -> SseEmitter.event().name("notification").data("ping"));
     }
 
@@ -74,6 +92,15 @@ public class NotificationStreamHub {
     }
 
     public void closeAll(Long userId) {
+        SseClusterPublisher pub = clusterPublisher != null ? clusterPublisher.getIfAvailable() : null;
+        if (pub != null) {
+            pub.publishCloseAll(userId);
+        } else {
+            deliverLocalCloseAll(userId);
+        }
+    }
+
+    public void deliverLocalCloseAll(Long userId) {
         Deque<SseEmitter> removed = connections.remove(userId);
         if (removed != null) {
             removed.forEach(SseEmitter::complete);

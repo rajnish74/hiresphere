@@ -1,0 +1,5 @@
+Summarise this application for the recruiter, using only the fact sheet and the cover letter below.
+
+{{facts}}
+
+{{coverLetter}}

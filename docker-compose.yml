@@ -1,69 +1,86 @@
 
-services:
-  postgres:
-    image: postgres:17
-    container_name: hiresphere-db
-    environment:
-      POSTGRES_DB: hiresphere
-      POSTGRES_USER: hire_user
-      POSTGRES_PASSWORD: hire_pass
-    ports:
-      - "5432:5432"
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U hire_user -d hiresphere"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
+  services:
+    postgres:
+      image: postgres:17
+      container_name: hiresphere-db
+      environment:
+        POSTGRES_DB: hiresphere
+        POSTGRES_USER: hire_user
+        POSTGRES_PASSWORD: hire_pass
+      ports:
+        - "5432:5432"
+      volumes:
+        - pgdata:/var/lib/postgresql/data
+      healthcheck:
+        test: ["CMD-SHELL", "pg_isready -U hire_user -d hiresphere"]
+        interval: 5s
+        timeout: 5s
+        retries: 10
 
-  mailpit:
-    image: axllent/mailpit
-    container_name: hiresphere-mailpit
-    ports:
-      - "1025:1025"
-      - "8025:8025"
+    mailpit:
+      image: axllent/mailpit
+      container_name: hiresphere-mailpit
+      ports:
+        - "1025:1025"
+        - "8025:8025"
 
-  app:
-    profiles: ["app"]
-    build: .
-    container_name: hiresphere-app
-    depends_on:
-      postgres:
-        condition: service_healthy
-      mailpit:
-        condition: service_started
-    environment:
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
-      SPRING_PROFILES_ACTIVE: prod
-      SERVER_PORT: "8080"
-      DB_URL: jdbc:postgresql://postgres:5432/hiresphere
-      DB_USER: hire_user
-      DB_PASSWORD: hire_pass
-      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in the .env file}
-      MAIL_HOST: mailpit
-      MAIL_PORT: "1025"
-      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
-      STORAGE_DIR: /app/uploads/resumes
-      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
-      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
+    redis:
+      image: redis:7-alpine
+      container_name: hiresphere-redis
+      ports:
+        - "6379:6379"
+      healthcheck:
+        test: ["CMD", "redis-cli", "ping"]
+        interval: 5s
+        timeout: 3s
+        retries: 10
 
-      AI_ENABLED: ${AI_ENABLED:-false}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-}
-      GEMINI_THINKING_LEVEL: ${GEMINI_THINKING_LEVEL:-}
+    app:
+      profiles: ["app"]
+      build: .
+      container_name: hiresphere-app
+      depends_on:
+        postgres:
+          condition: service_healthy
+        mailpit:
+          condition: service_started
+        redis:
+          condition: service_healthy
+      environment:
+        CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
+        SPRING_PROFILES_ACTIVE: prod
+        SERVER_PORT: "8080"
+        DB_URL: jdbc:postgresql://postgres:5432/hiresphere
+        DB_USER: hire_user
+        DB_PASSWORD: hire_pass
+        JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in the .env file}
+        MAIL_HOST: mailpit
+        MAIL_PORT: "1025"
+        FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+        STORAGE_DIR: /app/uploads/resumes
+        ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+        ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+        SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
 
-      APP_AI_GEMINI_MAX_OUTPUT_TOKENS: ${APP_AI_GEMINI_MAX_OUTPUT_TOKENS:-2048}
-      APP_AI_GEMINI_READ_TIMEOUT: ${APP_AI_GEMINI_READ_TIMEOUT:-30s}
-      APP_AI_RESILIENCE_MAX_ATTEMPTS: ${APP_AI_RESILIENCE_MAX_ATTEMPTS:-2}
+        AI_ENABLED: ${AI_ENABLED:-false}
+        GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+        GEMINI_MODEL: ${GEMINI_MODEL:-}
+        GEMINI_THINKING_LEVEL: ${GEMINI_THINKING_LEVEL:-}
 
-    ports:
-      - "8082:8080"
-    volumes:
-      - uploads:/app/uploads
-    restart: unless-stopped
+        APP_AI_GEMINI_MAX_OUTPUT_TOKENS: ${APP_AI_GEMINI_MAX_OUTPUT_TOKENS:-2048}
+        APP_AI_GEMINI_READ_TIMEOUT: ${APP_AI_GEMINI_READ_TIMEOUT:-30s}
+        APP_AI_RESILIENCE_MAX_ATTEMPTS: ${APP_AI_RESILIENCE_MAX_ATTEMPTS:-2}
 
-volumes:
-  pgdata:
-  uploads:
+        APP_REDIS_ENABLED: "true"
+        SPRING_DATA_REDIS_HOST: redis
+        SPRING_DATA_REDIS_PORT: "6379"
+
+      ports:
+        - "8082:8080"
+      volumes:
+        - uploads:/app/uploads
+      restart: unless-stopped
+
+  volumes:
+    pgdata:
+    uploads:
