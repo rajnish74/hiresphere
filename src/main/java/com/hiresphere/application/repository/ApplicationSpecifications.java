@@ -24,4 +24,23 @@ public final class ApplicationSpecifications {
         }
         return spec;
     }
+
+    public static Specification<JobApplication> forAdmin(ApplicationStatus status, Long companyId, String q) {
+        Specification<JobApplication> spec = (root, query, cb) -> cb.conjunction();
+
+        if (status != null) {
+            spec = spec.and((root, query, cb) -> cb.equal(root.get("status"), status));
+        }
+        if (companyId != null) {
+            spec = spec.and((root, query, cb) -> cb.equal(root.get("companyId"), companyId));
+        }
+        if (q != null && !q.isBlank()) {
+            String pattern = SearchUtil.likePattern(q);
+            spec = spec.and((root, query, cb) -> cb.or(
+                    cb.like(cb.lower(root.<String>get("candidateName")), pattern, '\\'),
+                    cb.like(cb.lower(root.<String>get("jobTitle")), pattern, '\\'),
+                    cb.like(cb.lower(root.<String>get("companyName")), pattern, '\\')));
+        }
+        return spec;
+    }
 }

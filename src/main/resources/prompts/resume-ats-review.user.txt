@@ -1,0 +1,3 @@
+Review this PII-redacted resume and provide structured ATS feedback using only the data below.
+
+{{facts}}

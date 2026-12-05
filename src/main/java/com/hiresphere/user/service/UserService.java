@@ -25,9 +25,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
-import java.util.Collection;
-import java.util.Map;
-import java.util.Optional;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
@@ -107,6 +107,18 @@ public class UserService {
         long total = byRole.values().stream().mapToLong(Long::longValue).sum();
         return new UserStats(total, byRole, userRepository.countByEnabledFalse(),
                 userRepository.countByEmailVerifiedFalse(), userRepository.countByCreatedAtAfter(since));
+    }
+
+    @Transactional(readOnly = true)
+    public Map<LocalDate, Map<Role, Long>> dailySignupsSince(Instant since) {
+        Map<LocalDate, Map<Role, Long>> result = new HashMap<>();
+        for (Object[] row : userRepository.findCreatedAndRoleSince(since)) {
+            LocalDate day = LocalDate.ofInstant((Instant) row[0], ZoneOffset.UTC);
+            Role role = (Role) row[1];
+            result.computeIfAbsent(day, k -> new EnumMap<>(Role.class))
+                    .merge(role, 1L, Long::sum);
+        }
+        return result;
     }
 
     private User findUser(Long id) {

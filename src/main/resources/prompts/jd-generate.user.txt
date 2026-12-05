@@ -1,0 +1,3 @@
+Write the job post text using only the brief between the markers below.
+
+{{brief}}

@@ -60,4 +60,7 @@ public interface JobApplicationRepository
              where a.candidateUserId = :userId and a.jobId in :jobIds
             """)
     List<JobStatusRow> findStatusesByJobIds(@Param("userId") Long userId, @Param("jobIds") Collection<Long> jobIds);
+
+    @Query("select a.createdAt from JobApplication a where a.createdAt >= :since")
+    List<Instant> findCreatedAtSince(@Param("since") Instant since);
 }

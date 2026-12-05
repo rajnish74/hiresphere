@@ -32,7 +32,9 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.io.Resource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,6 +42,8 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.*;
 
 @Service
@@ -236,6 +240,25 @@ public class JobApplicationService {
     @Transactional(readOnly = true)
     public long countSince(Instant since) {
         return applicationRepository.countByCreatedAtAfter(since);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<AdminApplicationSummary> listForAdmin(
+            ApplicationStatus status, Long companyId, String q, int page, int size) {
+        Page<JobApplication> result = applicationRepository.findAll(
+                ApplicationSpecifications.forAdmin(status, companyId, q),
+                PageUtil.newestFirst(page, size));
+        return PageResponse.of(result, AdminApplicationSummary::from);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<LocalDate, Long> dailyApplicationsSince(Instant since) {
+        Map<LocalDate, Long> counts = new HashMap<>();
+        for (Instant ts : applicationRepository.findCreatedAtSince(since)) {
+            LocalDate day = LocalDate.ofInstant(ts, ZoneOffset.UTC);
+            counts.merge(day, 1L, Long::sum);
+        }
+        return counts;
     }
 
     // =====================  helpers  =====================

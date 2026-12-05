@@ -1,0 +1,3 @@
+Create a focused interview preparation guide for the candidate using only the fact sheet below.
+
+{{facts}}

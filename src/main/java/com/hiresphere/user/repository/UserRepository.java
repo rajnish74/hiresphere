@@ -41,5 +41,7 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
 
     long countByRoleAndEnabledTrue(Role role);
 
+    @Query("select u.createdAt, u.role from User u where u.createdAt >= :since")
+    List<Object[]> findCreatedAndRoleSince(@Param("since") Instant since);
 
 }

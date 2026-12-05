@@ -12,9 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
-import java.util.Collection;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
@@ -48,5 +46,23 @@ public class JobQueryService {
                 .and(JobSpecifications.hasIdIn(jobIds));
         return jobRepository.findAll(spec).stream().collect(Collectors.toMap(Job::getId,
                 j -> j.getSkills().stream().map(Skill::getNormalizedName).collect(Collectors.toSet())));
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, String> jobSkillMap(Long jobId) {
+        return jobRepository.findById(jobId)
+                .map(j -> j.getSkills().stream()
+                        .sorted((a, b) -> a.getName().compareToIgnoreCase(b.getName()))
+                        .collect(Collectors.toMap(
+                                Skill::getNormalizedName,
+                                Skill::getName,
+                                (first, second) -> first,
+                                LinkedHashMap::new)))
+                .orElseGet(LinkedHashMap::new);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<Long> findCompanyId(Long jobId) {
+        return jobRepository.findById(jobId).map(Job::getCompanyId);
     }
 }
