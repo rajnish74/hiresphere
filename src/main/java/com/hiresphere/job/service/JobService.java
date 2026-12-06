@@ -39,6 +39,7 @@ public class JobService {
     private final CompanyService companyService;
     private final SkillService skillService;
     private final UserService userService;
+    private final org.springframework.context.ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public JobResponse create(Long userId, JobRequest req) {
@@ -100,6 +101,7 @@ public class JobService {
             throw new BadRequestException("The expiry date is in the past. Update the job before publishing.");
         }
         job.publish();
+        eventPublisher.publishEvent(new com.hiresphere.job.event.JobPublishedEvent(job.getId()));
         return JobResponse.from(job);
     }
 

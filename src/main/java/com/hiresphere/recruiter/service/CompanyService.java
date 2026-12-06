@@ -1,6 +1,7 @@
 package com.hiresphere.recruiter.service;
 
 import com.hiresphere.common.dto.PageResponse;
+import com.hiresphere.common.exception.AppException;
 import com.hiresphere.common.exception.BadRequestException;
 import com.hiresphere.common.exception.DuplicateResourceException;
 import com.hiresphere.common.exception.ResourceNotFoundException;
@@ -12,10 +13,12 @@ import com.hiresphere.recruiter.entity.Company;
 import com.hiresphere.recruiter.entity.CompanyStatus;
 import com.hiresphere.recruiter.event.CompanyStatusChangedEvent;
 import com.hiresphere.recruiter.repository.CompanyRepository;
+import com.hiresphere.team.CompanyTeamMemberRepository;
 import com.hiresphere.user.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,6 +30,7 @@ import java.util.stream.Collectors;
 public class CompanyService {
 
     private final CompanyRepository companyRepository;
+    private final CompanyTeamMemberRepository teamMemberRepository;
     private final UserService userService;
     private final ApplicationEventPublisher eventPublisher;
 
@@ -37,6 +41,10 @@ public class CompanyService {
         if (companyRepository.findByOwnerId(userId).isPresent()) {
             throw new DuplicateResourceException("You already have a company profile");
         }
+        if (teamMemberRepository.findFirstByUserIdAndStatus(userId, "ACTIVE").isPresent()) {
+            throw new AppException(HttpStatus.FORBIDDEN,
+                    "You are already a member of a company workspace. Only workspace owners can create a company.");
+        }
         Company company = new Company();
         company.setOwnerId(userId);
         apply(company, req);
@@ -45,12 +53,14 @@ public class CompanyService {
 
     @Transactional(readOnly = true)
     public CompanyResponse getMine(Long userId) {
-        return CompanyResponse.from(findOwn(userId));
+        return CompanyResponse.from(findAccessibleCompany(userId));
     }
 
     @Transactional
     public CompanyResponse update(Long userId, CompanyRequest req) {
-        Company company = findOwn(userId);
+        Company company = companyRepository.findByOwnerId(userId)
+                .orElseThrow(() -> new AppException(HttpStatus.FORBIDDEN,
+                        "Only the workspace Owner can edit company profile details"));
 
         boolean identityChanged = !company.getName().equals(req.name().trim())
                 || !Objects.equals(company.getWebsite(), req.website());
@@ -67,6 +77,8 @@ public class CompanyService {
     @Transactional(readOnly = true)
     public CompanySummary getOwnCompanySummary(Long userId) {
         Company c = companyRepository.findByOwnerId(userId)
+                .or(() -> teamMemberRepository.findFirstByUserIdAndStatus(userId, "ACTIVE")
+                        .flatMap(m -> companyRepository.findById(m.getCompanyId())))
                 .orElseThrow(() -> new BadRequestException("Create your company profile first"));
         return new CompanySummary(c.getId(), c.getName(), c.getVerificationStatus());
     }
@@ -135,8 +147,10 @@ public class CompanyService {
 
     // ---------- helpers ----------
 
-    private Company findOwn(Long userId) {
+    private Company findAccessibleCompany(Long userId) {
         return companyRepository.findByOwnerId(userId)
+                .or(() -> teamMemberRepository.findFirstByUserIdAndStatus(userId, "ACTIVE")
+                        .flatMap(m -> companyRepository.findById(m.getCompanyId())))
                 .orElseThrow(() -> new ResourceNotFoundException("Company profile not created yet"));
     }
 
@@ -153,14 +167,10 @@ public class CompanyService {
         c.setLocation(TextUtil.blankToNull(r.location()));
     }
 
-
     @Transactional(readOnly = true)
     public Optional<PublicCompanyInfo> findApproved(Long id) {
         return companyRepository.findByIdAndVerificationStatus(id, CompanyStatus.APPROVED)
                 .map(c -> new PublicCompanyInfo(c.getId(), c.getName(), c.getWebsite(), c.getIndustry(),
                         c.getDescription(), c.getLocation()));
     }
-
-
-
 }

@@ -1,3 +1,4 @@
+
 package com.hiresphere.recruiter;
 
 import com.hiresphere.common.exception.AppException;
@@ -8,6 +9,7 @@ import com.hiresphere.recruiter.entity.CompanyStatus;
 import com.hiresphere.recruiter.event.CompanyStatusChangedEvent;
 import com.hiresphere.recruiter.repository.CompanyRepository;
 import com.hiresphere.recruiter.service.CompanyService;
+import com.hiresphere.team.CompanyTeamMemberRepository;
 import com.hiresphere.user.service.UserService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,17 +30,26 @@ class CompanyServiceTest {
 
     @Mock
     private CompanyRepository companyRepository;
+
+    @Mock
+    private CompanyTeamMemberRepository teamMemberRepository;
+
     @Mock
     private UserService userService;
-
-    private CompanyService service;
 
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
+    private CompanyService service;
+
     @BeforeEach
     void setUp() {
-        service = new CompanyService(companyRepository, userService, eventPublisher);
+        service = new CompanyService(
+                companyRepository,
+                teamMemberRepository,
+                userService,
+                eventPublisher
+        );
     }
 
     private Company approvedCompany() {
@@ -105,6 +116,7 @@ class CompanyServiceTest {
         company.setOwnerId(1L);
         company.setName("Acme Technologies");
         company.reject(99L, "Website does not match");
+
         when(companyRepository.findByOwnerId(1L)).thenReturn(Optional.of(company));
 
         CompanyResponse response = service.update(1L,
@@ -128,7 +140,9 @@ class CompanyServiceTest {
 
         service.approve(5L, 99L);
 
-        ArgumentCaptor<CompanyStatusChangedEvent> event = ArgumentCaptor.forClass(CompanyStatusChangedEvent.class);
+        ArgumentCaptor<CompanyStatusChangedEvent> event =
+                ArgumentCaptor.forClass(CompanyStatusChangedEvent.class);
+
         verify(eventPublisher).publishEvent(event.capture());
         assertThat(event.getValue().ownerId()).isEqualTo(2L);
         assertThat(event.getValue().status()).isEqualTo(CompanyStatus.APPROVED);
@@ -140,7 +154,9 @@ class CompanyServiceTest {
 
         service.reject(5L, 99L, "  Website mismatch ");
 
-        ArgumentCaptor<CompanyStatusChangedEvent> event = ArgumentCaptor.forClass(CompanyStatusChangedEvent.class);
+        ArgumentCaptor<CompanyStatusChangedEvent> event =
+                ArgumentCaptor.forClass(CompanyStatusChangedEvent.class);
+
         verify(eventPublisher).publishEvent(event.capture());
         assertThat(event.getValue().status()).isEqualTo(CompanyStatus.REJECTED);
         assertThat(event.getValue().reason()).isEqualTo("Website mismatch");
@@ -150,9 +166,11 @@ class CompanyServiceTest {
     void invalidTransitionShouldPublishNothing() {
         Company approved = pendingCompany();
         approved.approve(1L);
+
         when(companyRepository.findById(5L)).thenReturn(Optional.of(approved));
 
-        assertThatThrownBy(() -> service.approve(5L, 99L)).isInstanceOf(AppException.class);
+        assertThatThrownBy(() -> service.approve(5L, 99L))
+                .isInstanceOf(AppException.class);
 
         verify(eventPublisher, never()).publishEvent(any(Object.class));
     }

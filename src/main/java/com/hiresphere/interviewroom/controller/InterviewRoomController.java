@@ -1,8 +1,11 @@
 package com.hiresphere.interviewroom.controller;
 
 import com.hiresphere.common.dto.ApiResponse;
+import com.hiresphere.common.exception.BadRequestException;
 import com.hiresphere.common.exception.ResourceNotFoundException;
 import com.hiresphere.interview.entity.Interview;
+import com.hiresphere.interview.entity.InterviewSlot;
+import com.hiresphere.interview.entity.InterviewStatus;
 import com.hiresphere.interview.repository.InterviewRepository;
 import com.hiresphere.interviewroom.dto.RoomTicketResponse;
 import com.hiresphere.interviewroom.dto.SignalMessageRequest;
@@ -18,14 +21,12 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import java.time.Duration;
+import java.time.Instant;
 
 @Tag(name = "Live Interview Room", description = "WebRTC signaling and collaborative code pad for scheduled interviews")
 @RestController
@@ -39,39 +40,32 @@ public class InterviewRoomController {
 
     @Operation(summary = "Authorize and issue a one-time signaling ticket for an interview room")
     @PreAuthorize("hasAnyRole('RECRUITER', 'CANDIDATE')")
+    @Transactional(readOnly = true)
     @PostMapping("/{interviewId}/ticket")
     public ApiResponse<RoomTicketResponse> issueTicket(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable Long interviewId
     ) {
         Long userId = Long.valueOf(jwt.getSubject());
-
         Interview iv = findAuthorizedInterview(interviewId, userId);
 
-        // Block cancelled interviews
-        if (iv.getStatus() == com.hiresphere.interview.entity.InterviewStatus.CANCELLED) {
-            throw new com.hiresphere.common.exception.BadRequestException(
-                    "This interview has been cancelled."
-            );
+        if (iv.getStatus() == InterviewStatus.CANCELLED) {
+            throw new BadRequestException("This interview has been cancelled.");
         }
 
-        // Block rooms that ended more than 30 minutes ago
         iv.getSlots().stream()
-                .filter(com.hiresphere.interview.entity.InterviewSlot::isSelected)
+                .filter(InterviewSlot::isSelected)
                 .findFirst()
                 .ifPresent(slot -> {
-                    java.time.Instant expiry = slot.getEndsAt()
-                            .plus(java.time.Duration.ofMinutes(30));
-
-                    if (java.time.Instant.now().isAfter(expiry)) {
-                        throw new com.hiresphere.common.exception.BadRequestException(
+                    Instant expiry = slot.getEndsAt().plus(Duration.ofMinutes(30));
+                    if (Instant.now().isAfter(expiry)) {
+                        throw new BadRequestException(
                                 "This interview room has expired (ended more than 30 minutes ago)."
                         );
                     }
                 });
 
         boolean isRecruiter = iv.getRecruiterUserId().equals(userId);
-
         String ticket = tickets.issue(userId);
 
         return ApiResponse.ok(new RoomTicketResponse(

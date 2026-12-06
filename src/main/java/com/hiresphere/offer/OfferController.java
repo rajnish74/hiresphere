@@ -3,6 +3,9 @@ package com.hiresphere.offer;
 import com.hiresphere.common.dto.ApiResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -77,5 +80,33 @@ public class OfferController {
         Long userId = Long.parseLong(jwt.getSubject());
         String reason = request != null ? request.reason() : null;
         return ApiResponse.ok("Offer declined", offerService.decline(userId, applicationId, reason));
+    }
+
+    @GetMapping("/recruiter/applications/{applicationId}/offer/pdf")
+    @PreAuthorize("hasRole('RECRUITER')")
+    public ResponseEntity<byte[]> downloadRecruiterOfferPdf(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable Long applicationId
+    ) {
+        Long userId = Long.parseLong(jwt.getSubject());
+        byte[] pdf = offerService.generatePdfForRecruiter(userId, applicationId);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"Offer-Letter-" + applicationId + ".pdf\"")
+                .contentType(MediaType.APPLICATION_PDF)
+                .body(pdf);
+    }
+
+    @GetMapping("/candidate/applications/{applicationId}/offer/pdf")
+    @PreAuthorize("hasRole('CANDIDATE')")
+    public ResponseEntity<byte[]> downloadCandidateOfferPdf(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable Long applicationId
+    ) {
+        Long userId = Long.parseLong(jwt.getSubject());
+        byte[] pdf = offerService.generatePdfForCandidate(userId, applicationId);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"Offer-Letter-" + applicationId + ".pdf\"")
+                .contentType(MediaType.APPLICATION_PDF)
+                .body(pdf);
     }
 }

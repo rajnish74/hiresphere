@@ -7,13 +7,13 @@ COPY .mvn .mvn
 COPY mvnw pom.xml ./
 RUN chmod +x mvnw
 COPY src src
-# Maven cache rebuilds ko tez rakhta hai. Tests CI mein chalte hain (unhe DB chahiye), image build mein nahi.
 RUN --mount=type=cache,target=/root/.m2 \
     ./mvnw -B -q -DskipTests package && cp target/*.jar /workspace/app.jar
 
-# ---------- Stage 2: run ----------
-FROM eclipse-temurin:21-jre-alpine
-RUN addgroup -S app && adduser -S -G app app \
+# ---------- Stage 2: run (JDK 21 + Python 3 for Live Interview Code Execution) ----------
+FROM eclipse-temurin:21-jdk-alpine
+RUN apk add --no-cache python3 \
+    && addgroup -S app && adduser -S -G app app \
     && mkdir -p /app/uploads/resumes \
     && chown -R app:app /app
 WORKDIR /app

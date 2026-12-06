@@ -18,4 +18,7 @@ public interface ExperiencePeriodRepository extends Repository<Experience, Long>
 
     @Query("select e.startDate as startDate, e.endDate as endDate from Experience e where e.candidate.userId = :userId")
     List<Dates> findDatesByUserId(@Param("userId") Long userId);
+
+    @Query("select e.title from Experience e where e.candidate.userId = :userId order by e.startDate desc, e.id desc")
+    List<String> findTitlesByUserId(@Param("userId") Long userId);
 }

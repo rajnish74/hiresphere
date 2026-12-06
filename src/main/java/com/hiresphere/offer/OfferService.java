@@ -10,6 +10,7 @@ import com.hiresphere.notification.entity.NotificationType;
 import com.hiresphere.notification.service.InAppNotificationService;
 import com.hiresphere.recruiter.entity.Company;
 import com.hiresphere.recruiter.repository.CompanyRepository;
+import com.hiresphere.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -26,6 +27,9 @@ public class OfferService {
     private final JobApplicationRepository applicationRepository;
     private final CompanyRepository companyRepository;
     private final InAppNotificationService inAppNotifications;
+    private final UserRepository userRepository;
+    private final OfferLetterPdfGenerator pdfGenerator;
+    private final OfferEmailService offerEmailService;
 
     @Transactional(readOnly = true)
     public OfferDtos.OfferResponse getForRecruiter(Long recruiterUserId, Long applicationId) {
@@ -97,6 +101,10 @@ public class OfferService {
                 app.getId()
         );
 
+        byte[] pdf = pdfGenerator.generate(saved);
+        userRepository.findById(app.getCandidateUserId())
+                .ifPresent(u -> offerEmailService.sendOfferToCandidate(u.getEmail(), saved, pdf));
+
         return OfferDtos.OfferResponse.from(saved);
     }
 
@@ -161,6 +169,13 @@ public class OfferService {
                 )
         );
 
+        byte[] signedPdf = pdfGenerator.generate(saved);
+        companyRepository.findById(offer.getCompanyId())
+                .flatMap(c -> userRepository.findById(c.getOwnerId()))
+                .ifPresent(owner -> offerEmailService.sendOfferAcceptedToRecruiter(owner.getEmail(), saved, signedPdf));
+        userRepository.findById(offer.getCandidateUserId())
+                .ifPresent(candidate -> offerEmailService.sendSignedCopyToCandidate(candidate.getEmail(), saved, signedPdf));
+
         return OfferDtos.OfferResponse.from(saved);
     }
 
@@ -194,6 +209,21 @@ public class OfferService {
         );
 
         return OfferDtos.OfferResponse.from(saved);
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] generatePdfForRecruiter(Long recruiterUserId, Long applicationId) {
+        Company company = requireCompany(recruiterUserId);
+        JobOffer offer = offerRepository.findByApplicationIdAndCompanyId(applicationId, company.getId())
+                .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "No offer found"));
+        return pdfGenerator.generate(offer);
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] generatePdfForCandidate(Long candidateUserId, Long applicationId) {
+        JobOffer offer = offerRepository.findByApplicationIdAndCandidateUserId(applicationId, candidateUserId)
+                .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "No offer found"));
+        return pdfGenerator.generate(offer);
     }
 
     private Company requireCompany(Long recruiterUserId) {

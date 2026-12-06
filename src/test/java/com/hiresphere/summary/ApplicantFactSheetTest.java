@@ -32,7 +32,8 @@ class ApplicantFactSheetTest {
                 "skills_missing: PostgreSQL", "experience_status: BELOW", "candidate_experience_years: 2",
                 "job_min_years: 3", "experience_shortfall_years: 1", "location_status: DIFFERENT_CITY",
                 "past_roles: Backend Developer; QA Intern", "cover_letter_provided: yes");
-        assertThat(sheet.toLowerCase()).doesNotContain("score", "label", "fit_");
+        assertThat(sheet.lines().map(l -> l.substring(0, l.indexOf(':'))).toList())
+                .noneMatch(key -> key.contains("score") || key.contains("label") || key.contains("rank") || key.startsWith("fit"));
     }
 
     @Test

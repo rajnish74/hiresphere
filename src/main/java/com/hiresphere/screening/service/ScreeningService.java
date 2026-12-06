@@ -11,6 +11,7 @@ import com.hiresphere.application.dto.RecruiterApplicationResponse;
 import com.hiresphere.application.dto.StatusChangeRequest;
 import com.hiresphere.application.entity.ApplicationStatus;
 import com.hiresphere.application.service.JobApplicationService;
+import com.hiresphere.common.exception.AppException;
 import com.hiresphere.common.exception.BadRequestException;
 import com.hiresphere.common.exception.ResourceNotFoundException;
 import com.hiresphere.job.dto.JobRef;
@@ -32,6 +33,7 @@ import com.hiresphere.screening.repository.JobScreeningTestRepository;
 import com.hiresphere.screening.repository.ScreeningAssignmentRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -133,10 +135,10 @@ public class ScreeningService {
     @Transactional
     public ScreeningAssignmentResponse assignToApplication(Long recruiterId, Long applicationId) {
         RecruiterApplicationResponse app = applicationService.getForRecruiter(recruiterId, applicationId);
-        if (app.status() == ApplicationStatus.REJECTED
-                || app.status() == ApplicationStatus.WITHDRAWN
-                || app.status() == ApplicationStatus.HIRED) {
-            throw new BadRequestException("Cannot assign a screening test to a closed application.");
+        if (app.status() != ApplicationStatus.APPLIED
+                && app.status() != ApplicationStatus.SHORTLISTED) {
+            throw new AppException(HttpStatus.CONFLICT,
+                    "Round 1 OA can only be assigned to Applied or Shortlisted candidates");
         }
         JobScreeningTest test = testRepository.findByJobId(app.jobId())
                 .orElseThrow(() -> new BadRequestException("Create a Round 1 Screening Test for this job first."));

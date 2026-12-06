@@ -91,6 +91,16 @@ public class InterviewScheduleService {
 
         streamHub.nudge(app.candidateUserId());
 
+        notificationService.create(
+                app.candidateUserId(),
+                com.hiresphere.notification.entity.NotificationType.APPLICATION_STATUS_CHANGED,
+                "Interview slots proposed for " + app.jobTitle(),
+                app.jobTitle(),
+                "The recruiter has proposed interview slots. Please review and select your preferred slot.",
+                com.hiresphere.notification.entity.NotificationTarget.APPLICATION,
+                app.id()
+        );
+
         return InterviewResponse.from(saved);
     }
 
@@ -179,6 +189,16 @@ public class InterviewScheduleService {
         interview.setStatus(InterviewStatus.CONFIRMED);
 
         streamHub.nudge(interview.getRecruiterUserId());
+
+        notificationService.create(
+                interview.getRecruiterUserId(),
+                com.hiresphere.notification.entity.NotificationType.APPLICATION_STATUS_CHANGED,
+                interview.getCandidateName() + " confirmed interview slot",
+                interview.getJobTitle(),
+                "The candidate has confirmed the interview slot for " + interview.getRoundTitle() + ".",
+                com.hiresphere.notification.entity.NotificationTarget.APPLICATION,
+                interview.getApplicationId()
+        );
 
         String roomUrl = frontendUrl.replaceAll("/$", "")
                 + "/interview-room/" + interview.getId();

@@ -17,7 +17,9 @@ public final class NotificationTemplates {
             Map.entry("email-verification", NotificationCategory.SECURITY),
             Map.entry("password-reset", NotificationCategory.SECURITY),
             Map.entry("job-report-update", NotificationCategory.REPORT_UPDATES),
-            Map.entry("password-changed", NotificationCategory.SECURITY));
+            Map.entry("password-changed", NotificationCategory.SECURITY),
+            Map.entry("interview-confirmed", NotificationCategory.APPLICATION_UPDATES),
+            Map.entry("interview-cancelled", NotificationCategory.APPLICATION_UPDATES));
 
 
     private NotificationTemplates() {

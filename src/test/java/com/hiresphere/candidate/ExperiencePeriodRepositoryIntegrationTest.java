@@ -58,15 +58,29 @@ class ExperiencePeriodRepositoryIntegrationTest {
     }
 
     private void addExperience(User user, String start, String end) {
+        addExperience(user, "Developer", start, end);
+    }
+
+    private void addExperience(User user, String title, String start, String end) {
         CandidateProfile profile = profileRepository.findByUserId(user.getId()).orElseThrow();
         Experience e = new Experience();
         e.setCandidate(profile);
         e.setCompany("Acme");
-        e.setTitle("Developer");
+        e.setTitle(title);
         e.setStartDate(LocalDate.parse(start));
         e.setEndDate(end == null ? null : LocalDate.parse(end));
         em.persist(e);
         em.flush();
+    }
+
+    @Test
+    void titlesShouldComeNewestFirstAndOnlyForThatCandidate() {
+        addExperience(alice, "QA Intern", "2018-01-01", "2019-01-01");
+        addExperience(alice, "Backend Developer", "2022-06-01", null);
+        addExperience(bob, "Manager", "2010-01-01", "2012-01-01");
+
+        assertThat(repository.findTitlesByUserId(alice.getId())).containsExactly("Backend Developer", "QA Intern");
+        assertThat(repository.findTitlesByUserId(987_654_321L)).isEmpty();
     }
 
     @Test
