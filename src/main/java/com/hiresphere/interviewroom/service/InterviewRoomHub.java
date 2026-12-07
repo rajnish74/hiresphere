@@ -36,7 +36,6 @@ public class InterviewRoomHub {
 
         send(interviewId, userId, emitter, "ready", "ok");
 
-        // Notify existing peer & let joiner know if peer is already waiting
         for (Map.Entry<Long, SseEmitter> entry : Map.copyOf(peers).entrySet()) {
             if (!entry.getKey().equals(userId)) {
                 send(interviewId, entry.getKey(), entry.getValue(), "peer_joined", "online");
@@ -54,6 +53,18 @@ public class InterviewRoomHub {
         for (Map.Entry<Long, SseEmitter> entry : Map.copyOf(peers).entrySet()) {
             if (!entry.getKey().equals(senderUserId)) {
                 send(interviewId, entry.getKey(), entry.getValue(), type, safePayload);
+            }
+        }
+    }
+
+    public void closeRoom(Long interviewId) {
+        Map<Long, SseEmitter> peers = rooms.remove(interviewId);
+        if (peers == null) return;
+        for (Map.Entry<Long, SseEmitter> entry : Map.copyOf(peers).entrySet()) {
+            try {
+                entry.getValue().send(SseEmitter.event().name("room_ended").data("completed"));
+                entry.getValue().complete();
+            } catch (IOException | IllegalStateException ignored) {
             }
         }
     }

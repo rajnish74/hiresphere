@@ -29,7 +29,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
-@Tag(name = "Interview Scheduling", description = "Propose interview slots, confirm times, and export .ics calendar invites")
+@Tag(name = "Interview Scheduling", description = "Propose interview slots, confirm times, complete sessions, and export .ics calendar invites")
 @RestController
 @RequestMapping("/api/v1")
 @RequiredArgsConstructor
@@ -61,6 +61,15 @@ public class InterviewScheduleController {
     @GetMapping("/recruiter/interviews")
     public ApiResponse<List<InterviewResponse>> listAllForRecruiter(@AuthenticationPrincipal Jwt jwt) {
         return ApiResponse.ok(scheduleService.listAllForRecruiter(userId(jwt)));
+    }
+
+    @Operation(summary = "Mark an interview as completed and close the live room (Recruiter)")
+    @PreAuthorize("hasRole('RECRUITER')")
+    @PostMapping("/recruiter/interviews/{interviewId}/complete")
+    public ApiResponse<InterviewResponse> complete(@AuthenticationPrincipal Jwt jwt,
+                                                   @PathVariable Long interviewId) {
+        return ApiResponse.ok("Interview marked as completed",
+                scheduleService.completeByRecruiter(userId(jwt), interviewId));
     }
 
     @Operation(summary = "Cancel a scheduled or proposed interview with optional reason (Recruiter)")

@@ -1,4 +1,3 @@
-
 package com.hiresphere.interview.service;
 
 import com.hiresphere.application.dto.RecruiterApplicationResponse;
@@ -12,9 +11,12 @@ import com.hiresphere.interview.entity.Interview;
 import com.hiresphere.interview.entity.InterviewSlot;
 import com.hiresphere.interview.entity.InterviewStatus;
 import com.hiresphere.interview.repository.InterviewRepository;
-import com.hiresphere.notification.stream.NotificationStreamHub;
+import com.hiresphere.interviewroom.service.InterviewRoomHub;
+import com.hiresphere.notification.entity.NotificationTarget;
+import com.hiresphere.notification.entity.NotificationType;
 import com.hiresphere.notification.service.EmailService;
 import com.hiresphere.notification.service.InAppNotificationService;
+import com.hiresphere.notification.stream.NotificationStreamHub;
 import com.hiresphere.user.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -27,6 +29,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -44,7 +47,7 @@ public class InterviewScheduleService {
     private final InterviewRepository interviewRepository;
     private final JobApplicationService applicationService;
     private final NotificationStreamHub streamHub;
-
+    private final InterviewRoomHub roomHub;
     private final EmailService emailService;
     private final UserService userService;
     private final InAppNotificationService notificationService;
@@ -66,7 +69,6 @@ public class InterviewScheduleService {
             if (!slot.endsAt().isAfter(slot.startsAt())) {
                 throw new BadRequestException("Each slot's end time must be after its start time.");
             }
-
             if (slot.startsAt().isBefore(threshold)) {
                 throw new BadRequestException("Interview slots must be in the future.");
             }
@@ -89,29 +91,63 @@ public class InterviewScheduleService {
 
         Interview saved = interviewRepository.save(interview);
 
-        streamHub.nudge(app.candidateUserId());
+        // Auto-generate a clean shareable HireSphere meeting link if no external link was provided
+        if (saved.getMeetingLink() == null) {
+            saved.setMeetingLink(buildRoomUrl(saved.getId()));
+        }
 
         notificationService.create(
                 app.candidateUserId(),
-                com.hiresphere.notification.entity.NotificationType.APPLICATION_STATUS_CHANGED,
-                "Interview slots proposed for " + app.jobTitle(),
-                app.jobTitle(),
-                "The recruiter has proposed interview slots. Please review and select your preferred slot.",
-                com.hiresphere.notification.entity.NotificationTarget.APPLICATION,
-                app.id()
+                NotificationType.APPLICATION_STATUS_CHANGED,
+                "Interview Slots Proposed: " + saved.getRoundTitle(),
+                saved.getJobTitle(),
+                "Pick your preferred time slot to confirm the interview.",
+                NotificationTarget.APPLICATION,
+                saved.getApplicationId()
         );
 
+        streamHub.nudge(app.candidateUserId());
         return InterviewResponse.from(saved);
     }
 
     @Transactional(readOnly = true)
     public List<InterviewResponse> listForRecruiter(Long recruiterId, Long applicationId) {
         applicationService.getForRecruiter(recruiterId, applicationId);
-
         return interviewRepository.findByApplicationIdOrderByCreatedAtDesc(applicationId)
                 .stream()
                 .map(InterviewResponse::from)
                 .toList();
+    }
+
+    @Transactional
+    public InterviewResponse completeByRecruiter(Long recruiterId, Long interviewId) {
+        Interview interview = interviewRepository.findByIdAndRecruiterUserId(interviewId, recruiterId)
+                .orElseThrow(() -> new ResourceNotFoundException("Interview not found"));
+
+        if (interview.getStatus() == InterviewStatus.CANCELLED) {
+            throw new BadRequestException("Cannot complete a cancelled interview.");
+        }
+        if (interview.getStatus() == InterviewStatus.COMPLETED) {
+            return InterviewResponse.from(interview);
+        }
+
+        interview.setStatus(InterviewStatus.COMPLETED);
+        roomHub.closeRoom(interviewId);
+
+        notificationService.create(
+                interview.getCandidateUserId(),
+                NotificationType.APPLICATION_STATUS_CHANGED,
+                "Interview Completed: " + interview.getRoundTitle(),
+                interview.getJobTitle(),
+                "Your interview session has been marked as completed.",
+                NotificationTarget.APPLICATION,
+                interview.getApplicationId()
+        );
+
+        streamHub.nudge(interview.getCandidateUserId());
+        streamHub.nudge(recruiterId);
+
+        return InterviewResponse.from(interview);
     }
 
     @Transactional
@@ -124,20 +160,19 @@ public class InterviewScheduleService {
         }
 
         interview.setStatus(InterviewStatus.CANCELLED);
-
+        roomHub.closeRoom(interviewId);
         streamHub.nudge(interview.getCandidateUserId());
 
         String cleanReason = blankToNull(reason);
-
         var candidate = userService.getById(interview.getCandidateUserId());
 
         notificationService.create(
                 interview.getCandidateUserId(),
-                com.hiresphere.notification.entity.NotificationType.APPLICATION_STATUS_CHANGED,
+                NotificationType.APPLICATION_STATUS_CHANGED,
                 "Interview Cancelled: " + interview.getRoundTitle(),
                 interview.getJobTitle(),
                 cleanReason != null ? "Reason: " + cleanReason : "Cancelled by recruiter",
-                com.hiresphere.notification.entity.NotificationTarget.APPLICATION,
+                NotificationTarget.APPLICATION,
                 interview.getApplicationId()
         );
 
@@ -159,7 +194,6 @@ public class InterviewScheduleService {
     @Transactional(readOnly = true)
     public List<InterviewResponse> listForCandidate(Long candidateId, Long applicationId) {
         applicationService.getMine(candidateId, applicationId);
-
         return interviewRepository.findByApplicationIdOrderByCreatedAtDesc(applicationId)
                 .stream()
                 .map(InterviewResponse::from)
@@ -174,7 +208,9 @@ public class InterviewScheduleService {
         if (interview.getStatus() == InterviewStatus.CANCELLED) {
             throw new BadRequestException("This interview has been cancelled.");
         }
-
+        if (interview.getStatus() == InterviewStatus.COMPLETED) {
+            throw new BadRequestException("This interview has already been completed.");
+        }
         if (interview.getStatus() == InterviewStatus.CONFIRMED) {
             throw new BadRequestException("An interview slot is already confirmed.");
         }
@@ -188,21 +224,13 @@ public class InterviewScheduleService {
         interview.setConfirmedSlotId(chosen.getId());
         interview.setStatus(InterviewStatus.CONFIRMED);
 
+        if (interview.getMeetingLink() == null) {
+            interview.setMeetingLink(buildRoomUrl(interview.getId()));
+        }
+
         streamHub.nudge(interview.getRecruiterUserId());
 
-        notificationService.create(
-                interview.getRecruiterUserId(),
-                com.hiresphere.notification.entity.NotificationType.APPLICATION_STATUS_CHANGED,
-                interview.getCandidateName() + " confirmed interview slot",
-                interview.getJobTitle(),
-                "The candidate has confirmed the interview slot for " + interview.getRoundTitle() + ".",
-                com.hiresphere.notification.entity.NotificationTarget.APPLICATION,
-                interview.getApplicationId()
-        );
-
-        String roomUrl = frontendUrl.replaceAll("/$", "")
-                + "/interview-room/" + interview.getId();
-
+        String roomUrl = interview.getMeetingLink();
         String slotLabel = DateTimeFormatter
                 .ofPattern("EEE, dd MMM yyyy · hh:mm a 'UTC'")
                 .withZone(ZoneOffset.UTC)
@@ -255,7 +283,6 @@ public class InterviewScheduleService {
         if (!authorized) {
             throw new ResourceNotFoundException("Interview not found");
         }
-
         if (interview.getStatus() != InterviewStatus.CONFIRMED) {
             throw new BadRequestException("Calendar invite is available only after a slot is confirmed.");
         }
@@ -285,6 +312,12 @@ public class InterviewScheduleService {
                 .stream()
                 .map(InterviewResponse::from)
                 .toList();
+    }
+
+    private String buildRoomUrl(Long interviewId) {
+        String raw = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String code = "hs-" + raw.substring(0, 4) + "-" + raw.substring(4, 8);
+        return frontendUrl.replaceAll("/$", "") + "/interview-room/" + interviewId + "?code=" + code;
     }
 
     private static String blankToNull(String value) {

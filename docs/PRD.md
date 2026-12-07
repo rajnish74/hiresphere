@@ -1,56 +1,114 @@
 # HireSphere — Product Requirements Document (PRD)
 
-## 1. Executive Summary & Problem Statement
-
-Modern technical hiring is fragmented across 5–7 disconnected tools: job boards for discovery, spreadsheets or legacy ATS for tracking, third-party platforms for online assessments, external video tools for interviews, static editors for offer letters, and zero feedback loops for rejected candidates.
-
-**HireSphere** unifies the end-to-end hiring lifecycle into a single verified, AI-assisted platform serving three core ecosystems:
-1. **Candidates** seeking transparent salaries, AI-powered interview preparation, verified skill credentials, and actionable feedback.
-2. **Hiring Teams** (Owners, Hiring Managers, Technical Interviewers) needing structured screening, collaborative evaluation, live coding interviews, and compliant digital offers.
-3. **Platform Administrators** requiring live feature governance, spam/fraud controls, AI budget resilience, and full auditability.
+| Field | Value |
+| :--- | :--- |
+| **Product** | HireSphere (AI-Powered Hiring, Screening & Live Interviewing Platform) |
+| **Status** | Phase 1 Complete (Modular Monolith · Flyway `V1`–`V37`) |
+| **Target Users** | Tech Candidates, Startups & Hiring Teams, Platform Administrators |
+| **Architecture** | Spring Boot 4.1.2 (Java 21) · PostgreSQL 17 · Redis 7 · React 19 · TypeScript |
 
 ---
 
-## 2. Target User Personas & Role Permissions
+## 1. Problem Statement
 
-| Persona | System Role | Workspace Role | Primary Goals | Key Restrictions |
-| :--- | :--- | :--- | :--- | :--- |
-| **Job Seeker / Student** | `CANDIDATE` | N/A | Discover matching jobs, build ATS resumes, pass OAs & skill badges, prepare with AI Mock Interviews, sign digital offers | Cannot access recruiter pipelines or admin endpoints |
-| **Company Owner / HR Lead** | `RECRUITER` | `OWNER` | Register & verify company, manage hiring team, publish jobs, evaluate candidates, extend formal offers | Company identity edits trigger admin re-verification |
-| **Hiring Manager** | `RECRUITER` | `HIRING_MANAGER` | Publish jobs, triage pipeline, move stages, send bulk emails, extend offers, review scorecards | Cannot edit company profile or remove workspace Owner |
-| **Technical Interviewer** | `RECRUITER` | `INTERVIEWER` | Review applicant profiles & GitHub snapshots, use AI Interview Kit, run live WebRTC + Code Pad interviews, submit Scorecards | Blocked (`403 Forbidden`) from posting/deleting jobs, moving stages, sending offers, or editing company settings |
-| **Platform Admin** | `ADMIN` | N/A | Verify companies, moderate reported/spam jobs, toggle live feature flags, monitor Redis/AI health & audit trails | Cannot register via public signup or OAuth |
+Technical hiring today is broken across two sides:
+- **For Hiring Teams:** Recruiters switch between 5–7 disconnected tools (job portals, spreadsheets, HackerRank/Codility, Zoom, Google Docs/DocuSign), leading to slow triage, inconsistent interview feedback, and biased or unstructured hiring decisions.
+- **For Candidates:** Applicants face opaque salaries, zero visibility into application status, unverified skill claims, and cold automated rejections with no actionable skill-gap feedback.
+
+**HireSphere** solves this by unifying job discovery, verified skill screening, collaborative panel evaluation, live coding interviews, and legally structured digital offers into one real-time platform.
 
 ---
 
-## 3. Core End-to-End User Journeys
+## 2. Goals & Explicit Non-Goals
 
-### Journey A: Candidate Discovery to Signed Offer
-1. **Onboarding:** Sign up via Email/Password or stateless Google/GitHub OAuth2; build profile, sync GitHub repositories, and earn Verified Skill Badges.
-2. **Discovery:** Search verified jobs using Hybrid Semantic Search or save custom Job Alerts (`Java, Spring Boot · Remote · 10+ LPA`).
-3. **Application & Screening:** Apply with resume; complete proctored Round 1 Screening OA (with tab-switch tracking and auto-shortlist on pass).
-4. **Interviewing:** Confirm proposed interview slot (receives `.ics` calendar invite), practice using AI Prep & AI Mock Interview Room, and join the built-in WebRTC Video + Live Code Execution room.
-5. **Offer & Closure:** Review official PDFBox Offer Letter (sent via Mailpit + In-App), digitally sign in-app → status automatically transitions to `HIRED` and both parties receive the signed PDF by email.
-6. **Rejection Growth Loop:** If rejected, candidate receives structured Skill-Gap Insights (`matchedSkills`, `missingSkills`, recruiter note) with direct links to Mock Interviews and Skill Assessments.
+### Goals
+- Provide an end-to-end hiring workflow from Job Publishing → Screening OA → Live Video + Code Interview → Scorecard → Digitally Signed Offer (`HIRED`).
+- Deliver high-signal, privacy-preserving AI assistance (zero PII sent to LLMs, deterministic fallbacks when AI is degraded).
+- Support multi-role company collaboration (`OWNER`, `HIRING_MANAGER`, `INTERVIEWER`) with strict backend + UI RBAC.
+- Maintain clean modular domain boundaries so high-load subsystems can be extracted into Microservices without rewriting business logic.
 
-### Journey B: Recruiter Triage to Collaborative Hire
-1. **Job Authoring:** Draft job description via AI JD Writer; run free instant Inclusive Language & Bias Checker before publishing.
-2. **Screening & Triage:** Filter across Kanban/List views (with optional Blind Screening), preview resumes inline without downloading, run atomic bulk stage transitions, and send personalized bulk emails using reusable company templates.
-3. **Panel Evaluation:** Invite Hiring Managers and Technical Interviewers; collect structured multi-round Scorecards (`Strong Hire / Hire / Lean No / No Hire`) with auto-aggregated averages.
-4. **Re-Engagement:** Tag strong runner-up candidates (`Silver Medalist`, `Strong Backend`) in the company Talent Pool and send 1-click direct invitations for future published roles.
-
-### Journey C: Admin Trust, Safety & Live Ops
-1. **Verification & Moderation:** Review pending company verifications, resolve candidate job reports, and run automated Spam & Duplicate Job Guard scans.
-2. **Live Governance:** Toggle AI features or broadcast a real-time Global Announcement Banner via Live Feature Flags without restarting backend containers.
-3. **Compliance:** Monitor audit logs, email delivery logs, Redis Pub/Sub latency, and support user-initiated GDPR JSON data exports.
+### Non-Goals (Intentional Scope Boundaries)
+- **Not a Social Network:** No LinkedIn-style social feed, likes, or follower graph — keeps focus strictly on hiring velocity.
+- **Not an HRIS / Payroll System:** ATS scope cleanly concludes at digitally signed Offer Acceptance (`HIRED`); post-joining payroll/PF/leave management is intentionally out of scope.
+- **No Unverified Job Scraping:** Only verified employer organizations (`APPROVED`) can publish live openings.
 
 ---
 
-## 4. Non-Functional Requirements (NFRs)
+## 3. Personas & Role-Based Access Matrix
 
-- **Security & Authentication:** Stateless HS256 JWT access tokens with `tokenVersion` revocation (`logoutAll`), rotating refresh token families, BCrypt password hashing, login brute-force throttling, and Redis-backed one-time OAuth2 CSRF state tokens.
-- **Role-Based Access Control (RBAC):** Method-level `@PreAuthorize` combined with `WorkspaceRbacInterceptor` enforcing fine-grained company permissions (`OWNER` vs `HIRING_MANAGER` vs `INTERVIEWER`).
-- **Privacy & Zero-PII AI:** Resume text passes through `PiiRedactor` before any LLM call; candidate AI review respects opt-in `candidate_ai_settings`; withdrawn applications immediately restrict employer resume access.
-- **Resilience & Graceful Degradation:** All Gemini AI calls pass through `ResilientAiClient` (circuit breaker, bulkhead concurrency cap, retry policy, token quota enforcement, and Caffeine caching) with deterministic template fallbacks when AI is unavailable.
-- **Real-Time Responsiveness:** Server-Sent Events (SSE) with Redis Pub/Sub cluster fan-out deliver instant UI updates across notifications, chat messages, stage transitions, and offer acceptances without page reloads.
-- **Code Execution Safety:** JavaScript runs in browser Web Workers (3s timeout); Java 21 and Python 3 execute in isolated temporary directories inside the container with a strict 5-second kill timeout and 16KB output cap.
+| Capability | `CANDIDATE` | `OWNER` | `HIRING_MANAGER` | `INTERVIEWER` | `ADMIN` |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| Browse / Semantic Search / Apply / Job Alerts | Yes | Public Read | Public Read | Public Read | Public Read |
+| AI Mock Interview / Resume Studio / Skill Badges | Yes | No | No | No | No |
+| Edit Company Profile & Manage Hiring Team | No | Yes | No (`403`) | No (`403`) | Moderate |
+| Create / Publish / Close / Delete Jobs | No | Yes | Yes | No (`403`) | Moderate |
+| Move Pipeline Stages / Bulk Actions / Send Offers | No | Yes | Yes | No (`403`) | Read-Only |
+| View Candidates / AI Kit / Video Room / Scorecards | Own Only | Yes | Yes | Yes | Read-Only |
+| Feature Flags / Spam Guard / Company Verification | No | No | No | No | Yes |
+
+---
+
+## 4. Functional Requirements & Acceptance Criteria
+
+### FR-1: Identity, Stateless OAuth2 & Security
+- Users can register/login with Email/Password or Google/GitHub OAuth2.
+- OAuth2 uses single-use Redis CSRF `state` tokens (5-min TTL) and server-side `POST /auth/oauth/exchange`; existing verified emails auto-link without duplicate accounts.
+- `ADMIN` registration is strictly blocked on public signup and OAuth flows.
+
+### FR-2: Discovery, Hybrid Semantic Search & Saved Job Alerts
+- Public job board supports server-side pagination (`10/page`), work mode, salary bands, and Hybrid Semantic Search (65% Gemini cosine similarity + 35% keyword score, filtered at `>= 40%` relevance).
+- Candidates can save up to 10 Job Alerts; publishing a matching job triggers `JobPublishedEvent` → deduplicated In-App Notification + HTML email.
+
+### FR-3: Recruiter AI Co-Pilot & Inclusive Language Guard
+- Recruiters can draft structured JDs from role title, seniority, skills, and highlights (`POST /recruiter/ai/job-description`).
+- Free, instant rule-based Inclusive Language Checker (`POST /recruiter/language-check`) flags gender, age, marital status, appearance, and disability bias with severity ratings and remediation advice.
+- Recruiters can generate a neutral, fact-based AI Applicant Summary and a private AI Interview Question Kit (never exposed to candidates).
+
+### FR-4: Proctored Round 1 Screening OA & Verified Skill Badges
+- Recruiters configure per-job MCQ tests (with optional AI +5 question drafting and auto-shortlist on pass).
+- Assignment is strictly gated to `APPLIED` and `SHORTLISTED` stages (blocked on `OFFER`, `HIRED`, `REJECTED`, `WITHDRAWN`).
+- Browser `visibilitychange` tracks tab switches; server grades answers without exposing `correctOption` while `IN_PROGRESS`.
+
+### FR-5: Live WebRTC Video Room & Self-Hosted Code Execution
+- Confirmed interviews generate authorized one-time room tickets (`@Transactional(readOnly = true)`) enforcing participant checks, cancellation blocks, and `endsAt + 30m` expiry.
+- Peer-to-peer WebRTC supports audio/video, screen share, and synced Live Code Pad.
+- Code executes safely: JavaScript in browser Web Workers (3s timeout); Java 21 & Python 3 in isolated container temp directories (5s timeout, `-Xmx128m`, 16KB output cap).
+
+### FR-6: Structured Multi-Round Scorecards
+- Interviewers/Recruiters submit round-wise 1–5 ratings across Technical Depth, Problem Solving, Communication, and Culture Fit plus `STRONG_HIRE` / `HIRE` / `LEAN_NO` / `NO_HIRE` verdicts.
+- System auto-aggregates average score and verdict counts per application.
+
+### FR-7: Digital Offer Letters, PDFBox & Candidate E-Sign
+- Recruiters extend/revise formal digital offers (CTC, joining date, location, expiry, terms).
+- Backend generates a formal A4 Offer Letter PDF via Apache PDFBox 3.0.8 and emails it as an attachment.
+- Candidate digital signature atomically transitions application `OFFER` → `HIRED`, updates the PDF with signature + IST timestamp, and emails the signed copy to both Candidate and Recruiter.
+
+### FR-8: Rejection Skill-Gap Insights & Talent Pool Re-Engagement
+- Rejected candidates view matched vs. missing skills, non-system recruiter feedback notes, and direct links to Mock Interviews and Skill Assessments.
+- Recruiters tag runner-up candidates (`Silver Medalist`, `Strong Backend`) and send 1-click re-engagement invites to other published jobs (blocked if candidate already applied to the target job).
+
+### FR-9: Admin Governance, Live Feature Flags & GDPR Compliance
+- Admins toggle AI modules and broadcast a live Global Announcement Banner via PostgreSQL-backed flags with zero restarts.
+- Automated Spam Guard detects duplicate openings, scam wording (`registration fee`, `pay to apply`), and missing corporate domains.
+- Any authenticated user can download a complete personal data archive (`hiresphere-my-data.json`) excluding password hashes.
+
+---
+
+## 5. Edge Cases & Security Guardrails
+
+| Scenario | Enforced System Behavior |
+| :--- | :--- |
+| Candidate withdraws application | Employer resume download/preview immediately disabled; OA assignment blocked |
+| Company edits legal name or website after `APPROVED` | Anti-fraud rule automatically resets company to `PENDING` for admin re-verification |
+| `INTERVIEWER` attempts stage move, job delete, or offer send | `WorkspaceRbacInterceptor` returns `403 Forbidden`; UI hides restricted controls |
+| Gemini API outage or quota exhaustion | Circuit breaker opens; deterministic template/trigram fallback keeps core hiring 100% functional |
+| Duplicate OAuth callback in React 19 StrictMode | `useRef` guard ensures one-time authorization code is exchanged exactly once |
+
+---
+
+## 6. Success Metrics (KPIs)
+
+- **Hiring Velocity:** Median time from `APPLIED` → `SHORTLISTED` and `INTERVIEW` → `HIRED`.
+- **Offer Conversion:** Percentage of digital offers accepted before expiry.
+- **Screening Quality:** Round 1 OA completion rate and proctoring integrity (`tabSwitchCount == 0`).
+- **System Reliability:** API p95 latency (`< 250ms` non-AI), SSE delivery latency (`< 200ms`), and AI cache hit rate.
