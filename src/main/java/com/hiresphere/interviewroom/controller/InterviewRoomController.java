@@ -33,6 +33,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 
 @Tag(name = "Live Interview Room", description = "WebRTC signaling and collaborative code pad for scheduled interviews")
 @RestController
@@ -47,13 +48,13 @@ public class InterviewRoomController {
     @Operation(summary = "Authorize and issue a one-time signaling ticket for an interview room")
     @PreAuthorize("hasAnyRole('RECRUITER', 'CANDIDATE')")
     @Transactional(readOnly = true)
-    @PostMapping("/{interviewId}/ticket")
+    @PostMapping("/{roomKey}/ticket")
     public ApiResponse<RoomTicketResponse> issueTicket(
             @AuthenticationPrincipal Jwt jwt,
-            @PathVariable Long interviewId
+            @PathVariable String roomKey
     ) {
         Long userId = Long.valueOf(jwt.getSubject());
-        Interview iv = findAuthorizedInterview(interviewId, userId);
+        Interview iv = findAuthorizedInterview(roomKey, userId);
 
         if (iv.getStatus() == InterviewStatus.CANCELLED) {
             throw new BadRequestException("This interview has been cancelled.");
@@ -89,43 +90,56 @@ public class InterviewRoomController {
     }
 
     @Operation(summary = "Open SSE signaling stream for a live interview room")
-    @GetMapping("/{interviewId}/events")
-    public ResponseEntity<SseEmitter> events(@PathVariable Long interviewId,
+    @GetMapping("/{roomKey}/events")
+    public ResponseEntity<SseEmitter> events(@PathVariable String roomKey,
                                              @RequestParam(required = false) String ticket) {
+        Optional<Interview> opt = resolveInterview(roomKey);
+        if (opt.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        }
+        Interview iv = opt.get();
         return tickets.redeem(ticket)
-                .filter(userId -> isParticipant(interviewId, userId))
+                .filter(userId -> iv.getRecruiterUserId().equals(userId) || iv.getCandidateUserId().equals(userId))
                 .map(userId -> ResponseEntity.ok()
                         .cacheControl(CacheControl.noStore())
                         .header("X-Accel-Buffering", "no")
-                        .body(hub.join(interviewId, userId)))
+                        .body(hub.join(iv.getId(), userId)))
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.UNAUTHORIZED).build());
     }
 
     @Operation(summary = "Relay a WebRTC SDP/ICE signal or live code update to the other participant")
     @PreAuthorize("hasAnyRole('RECRUITER', 'CANDIDATE')")
-    @PostMapping("/{interviewId}/signal")
+    @PostMapping("/{roomKey}/signal")
     public ApiResponse<Void> signal(@AuthenticationPrincipal Jwt jwt,
-                                    @PathVariable Long interviewId,
+                                    @PathVariable String roomKey,
                                     @Valid @RequestBody SignalMessageRequest request) {
         Long userId = Long.valueOf(jwt.getSubject());
-        findAuthorizedInterview(interviewId, userId);
-        hub.relay(interviewId, userId, request.type(), request.payload());
+        Interview iv = findAuthorizedInterview(roomKey, userId);
+        hub.relay(iv.getId(), userId, request.type(), request.payload());
         return ApiResponse.ok(null);
     }
 
-    private Interview findAuthorizedInterview(Long interviewId, Long userId) {
-        Interview iv = interviewRepository.findById(interviewId)
+    private Optional<Interview> resolveInterview(String roomKey) {
+        if (roomKey == null || roomKey.isBlank()) {
+            return Optional.empty();
+        }
+        Optional<Interview> byCode = interviewRepository.findByRoomCode(roomKey.trim());
+        if (byCode.isPresent()) {
+            return byCode;
+        }
+        if (roomKey.matches("\\d+")) {
+            return interviewRepository.findWithSlotsById(Long.valueOf(roomKey));
+        }
+        return Optional.empty();
+    }
+
+    private Interview findAuthorizedInterview(String roomKey, Long userId) {
+        Interview iv = resolveInterview(roomKey)
                 .orElseThrow(() -> new ResourceNotFoundException("Interview room not found"));
         boolean ok = iv.getRecruiterUserId().equals(userId) || iv.getCandidateUserId().equals(userId);
         if (!ok) {
             throw new ResourceNotFoundException("Interview room not found");
         }
         return iv;
-    }
-
-    private boolean isParticipant(Long interviewId, Long userId) {
-        return interviewRepository.findById(interviewId)
-                .map(iv -> iv.getRecruiterUserId().equals(userId) || iv.getCandidateUserId().equals(userId))
-                .orElse(false);
     }
 }

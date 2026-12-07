@@ -74,6 +74,9 @@ public class InterviewScheduleService {
             }
         }
 
+        String roomCode = generateRoomCode();
+        String customLink = blankToNull(req.meetingLink());
+
         Interview interview = new Interview();
         interview.setApplicationId(app.id());
         interview.setRecruiterUserId(recruiterId);
@@ -81,7 +84,8 @@ public class InterviewScheduleService {
         interview.setJobTitle(app.jobTitle());
         interview.setCandidateName(app.candidateName());
         interview.setRoundTitle(req.roundTitle().trim());
-        interview.setMeetingLink(blankToNull(req.meetingLink()));
+        interview.setRoomCode(roomCode);
+        interview.setMeetingLink(customLink != null ? customLink : buildRoomUrl(roomCode));
         interview.setNotes(blankToNull(req.notes()));
         interview.setStatus(InterviewStatus.PROPOSED);
 
@@ -90,11 +94,6 @@ public class InterviewScheduleService {
         }
 
         Interview saved = interviewRepository.save(interview);
-
-        // Auto-generate a clean shareable HireSphere meeting link if no external link was provided
-        if (saved.getMeetingLink() == null) {
-            saved.setMeetingLink(buildRoomUrl(saved.getId()));
-        }
 
         notificationService.create(
                 app.candidateUserId(),
@@ -225,7 +224,7 @@ public class InterviewScheduleService {
         interview.setStatus(InterviewStatus.CONFIRMED);
 
         if (interview.getMeetingLink() == null) {
-            interview.setMeetingLink(buildRoomUrl(interview.getId()));
+            interview.setMeetingLink(buildRoomUrl(interview.getRoomCode()));
         }
 
         streamHub.nudge(interview.getRecruiterUserId());
@@ -314,10 +313,13 @@ public class InterviewScheduleService {
                 .toList();
     }
 
-    private String buildRoomUrl(Long interviewId) {
+    private String generateRoomCode() {
         String raw = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
-        String code = "hs-" + raw.substring(0, 4) + "-" + raw.substring(4, 8);
-        return frontendUrl.replaceAll("/$", "") + "/interview-room/" + interviewId + "?code=" + code;
+        return "hs-" + raw.substring(0, 4) + "-" + raw.substring(4, 8);
+    }
+
+    private String buildRoomUrl(String roomCode) {
+        return frontendUrl.replaceAll("/$", "") + "/interview-room/" + roomCode;
     }
 
     private static String blankToNull(String value) {

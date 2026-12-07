@@ -44,6 +44,9 @@ public class Interview extends BaseEntity {
     @Column(nullable = false, length = 120)
     private String roundTitle;
 
+    @Column(name = "room_code", nullable = false, unique = true, length = 32)
+    private String roomCode;
+
     @Column(length = 500)
     private String meetingLink;
 

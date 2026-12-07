@@ -26,4 +26,7 @@ public interface InterviewRepository extends JpaRepository<Interview, Long> {
 
     @EntityGraph(attributePaths = "slots")
     Optional<Interview> findWithSlotsById(Long id);
+
+    @EntityGraph(attributePaths = "slots")
+    Optional<Interview> findByRoomCode(String roomCode);
 }
