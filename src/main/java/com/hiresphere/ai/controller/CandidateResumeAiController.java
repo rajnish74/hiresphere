@@ -4,6 +4,8 @@ import com.hiresphere.ai.resume.ResumeSkillSuggestionService;
 import com.hiresphere.ai.resume.ResumeSkillSuggestions;
 import com.hiresphere.ai.resume.ResumeSkillsRequest;
 import com.hiresphere.common.dto.ApiResponse;
+import com.hiresphere.ratelimit.RateLimit;
+import com.hiresphere.ratelimit.RateLimitPolicy;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -29,6 +31,7 @@ public class CandidateResumeAiController {
             description = "Reads your resume PDF, removes contact details and asks the AI which skills it mentions. "
                     + "Nothing is saved: you choose which ones to add. consent must be true")
     @PostMapping("/resume-skills")
+    @RateLimit(RateLimitPolicy.AI)
     public ApiResponse<ResumeSkillSuggestions> resumeSkills(@AuthenticationPrincipal Jwt jwt,
                                                             @Valid @RequestBody ResumeSkillsRequest request) {
         return ApiResponse.ok(service.suggest(Long.valueOf(jwt.getSubject())));

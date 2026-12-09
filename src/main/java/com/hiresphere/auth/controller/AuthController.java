@@ -5,6 +5,8 @@ import com.hiresphere.auth.service.AuthService;
 import com.hiresphere.auth.service.EmailVerificationService;
 import com.hiresphere.auth.service.PasswordService;
 import com.hiresphere.common.dto.ApiResponse;
+import com.hiresphere.ratelimit.RateLimit;
+import com.hiresphere.ratelimit.RateLimitPolicy;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -26,11 +28,13 @@ public class AuthController {
 
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
+    @RateLimit(RateLimitPolicy.AUTH)
     public ApiResponse<AuthResponse> register(@Valid @RequestBody RegisterRequest request) {
         return ApiResponse.ok("Registered successfully", authService.register(request));
     }
 
     @PostMapping("/login")
+    @RateLimit(RateLimitPolicy.AUTH)
     public ApiResponse<AuthResponse> login(@Valid @RequestBody LoginRequest request,
                                            HttpServletRequest http) {
         return ApiResponse.ok("Login successful", authService.login(request, http.getRemoteAddr()));
@@ -66,6 +70,7 @@ public class AuthController {
     }
 
     @PostMapping("/forgot-password")
+    @RateLimit(RateLimitPolicy.AUTH)
     public ApiResponse<Void> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request,
                                             HttpServletRequest http) {
         passwordService.requestReset(request.email(), http.getRemoteAddr());

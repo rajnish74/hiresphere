@@ -2,6 +2,8 @@ package com.hiresphere.interviewroom;
 
 import com.hiresphere.common.dto.ApiResponse;
 import com.hiresphere.common.exception.BadRequestException;
+import com.hiresphere.ratelimit.RateLimit;
+import com.hiresphere.ratelimit.RateLimitPolicy;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -42,6 +44,7 @@ public class CodeExecutionController {
     ) {}
 
     @PostMapping("/execute-code")
+    @RateLimit(RateLimitPolicy.CODE_EXEC)
     public ApiResponse<ExecuteCodeResponse> execute(@Valid @RequestBody ExecuteCodeRequest req) {
         String lang = req.language().trim().toLowerCase();
         long start = System.currentTimeMillis();
