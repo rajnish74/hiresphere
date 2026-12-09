@@ -1,3 +1,4 @@
+
 package com.hiresphere.config;
 
 import com.hiresphere.user.service.TokenVersionService;
@@ -28,7 +29,11 @@ import java.nio.charset.StandardCharsets;
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
-@EnableConfigurationProperties({JwtProperties.class, LoginProperties.class, AuthTokenProperties.class})
+@EnableConfigurationProperties({
+        JwtProperties.class,
+        LoginProperties.class,
+        AuthTokenProperties.class
+})
 @RequiredArgsConstructor
 public class SecurityConfig {
 
@@ -38,35 +43,63 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+
         http
                 .cors(Customizer.withDefaults())
                 .csrf(csrf -> csrf.disable())
-                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .sessionManagement(s ->
+                        s.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
+                )
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/v1/auth/register", "/api/v1/auth/login",
-                                "/api/v1/auth/refresh", "/api/v1/auth/logout",
-                                "/api/v1/auth/verify-email", "/api/v1/auth/forgot-password",
+                        // Public authentication endpoints
+                        .requestMatchers(
+                                "/api/v1/auth/register",
+                                "/api/v1/auth/login",
+                                "/api/v1/auth/mfa/verify-login",
+                                "/api/v1/auth/refresh",
+                                "/api/v1/auth/logout",
+                                "/api/v1/auth/verify-email",
+                                "/api/v1/auth/forgot-password",
                                 "/api/v1/auth/reset-password",
-                                "/actuator/health", "/actuator/health/**",
-                                "/v3/api-docs", "/v3/api-docs/**",
-                                "/swagger-ui.html", "/swagger-ui/**", "/webjars/**").permitAll()
-                        .requestMatchers("/api/v1/auth/register", "/api/v1/auth/login",
-                                "/api/v1/auth/refresh", "/api/v1/auth/logout",
-                                "/api/v1/auth/verify-email", "/api/v1/auth/forgot-password",
-                                "/api/v1/auth/reset-password", "/api/v1/auth/oauth/**").permitAll()
+                                "/api/v1/auth/oauth/**"
+                        ).permitAll()
+                        // Public actuator and API documentation
+                        .requestMatchers(
+                                "/actuator/health",
+                                "/actuator/health/**",
+                                "/v3/api-docs",
+                                "/v3/api-docs/**",
+                                "/swagger-ui.html",
+                                "/swagger-ui/**",
+                                "/webjars/**"
+                        ).permitAll()
+                        // Public job listing APIs
                         .requestMatchers(HttpMethod.GET, "/api/v1/jobs", "/api/v1/jobs/**").permitAll()
+                        // Public notification stream
                         .requestMatchers(HttpMethod.GET, "/api/v1/notifications/stream").permitAll()
+                        // Public interview room events
                         .requestMatchers(HttpMethod.GET, "/api/v1/interview-rooms/*/events").permitAll()
+
+                        // Public APIs
                         .requestMatchers(HttpMethod.GET, "/api/v1/public/**").permitAll()
 
-                        .anyRequest().authenticated())
+                        // All remaining endpoints require authentication
+                        .anyRequest().authenticated()
+                )
+
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint(authenticationEntryPoint)
-                        .accessDeniedHandler(accessDeniedHandler))
+                        .accessDeniedHandler(accessDeniedHandler)
+                )
+
                 .oauth2ResourceServer(oauth -> oauth
-                        .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter()))
+                        .jwt(jwt ->
+                                jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())
+                        )
                         .authenticationEntryPoint(authenticationEntryPoint)
-                        .accessDeniedHandler(accessDeniedHandler));
+                        .accessDeniedHandler(accessDeniedHandler)
+                );
+
         return http.build();
     }
 
@@ -77,30 +110,49 @@ public class SecurityConfig {
 
     @Bean
     JwtEncoder jwtEncoder() {
-        return new NimbusJwtEncoder(new ImmutableSecret<>(secretKey()));
+        return new NimbusJwtEncoder(
+                new ImmutableSecret<>(secretKey())
+        );
     }
 
     @Bean
     JwtDecoder jwtDecoder(TokenVersionService tokenVersionService) {
-        NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(secretKey())
+
+        NimbusJwtDecoder decoder = NimbusJwtDecoder
+                .withSecretKey(secretKey())
                 .macAlgorithm(MacAlgorithm.HS256)
                 .build();
-        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
-                JwtValidators.createDefaultWithIssuer(props.issuer()),
-                new TokenVersionValidator(tokenVersionService)));
+
+        decoder.setJwtValidator(
+                new DelegatingOAuth2TokenValidator<>(
+                        JwtValidators.createDefaultWithIssuer(props.issuer()),
+                        new TokenVersionValidator(tokenVersionService)
+                )
+        );
+
         return decoder;
     }
 
     private SecretKey secretKey() {
-        return new SecretKeySpec(props.secret().getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+        return new SecretKeySpec(
+                props.secret().getBytes(StandardCharsets.UTF_8),
+                "HmacSHA256"
+        );
     }
 
     private JwtAuthenticationConverter jwtAuthenticationConverter() {
-        JwtGrantedAuthoritiesConverter granted = new JwtGrantedAuthoritiesConverter();
+
+        JwtGrantedAuthoritiesConverter granted =
+                new JwtGrantedAuthoritiesConverter();
+
         granted.setAuthoritiesClaimName("role");
         granted.setAuthorityPrefix("ROLE_");
-        JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
+
+        JwtAuthenticationConverter converter =
+                new JwtAuthenticationConverter();
+
         converter.setJwtGrantedAuthoritiesConverter(granted);
+
         return converter;
     }
 }

@@ -3,6 +3,9 @@ package com.hiresphere.auth.service;
 import com.hiresphere.auth.dto.AuthResponse;
 import com.hiresphere.auth.dto.LoginRequest;
 import com.hiresphere.auth.dto.RegisterRequest;
+import com.hiresphere.auth.mfa.MfaChallengeStore;
+import com.hiresphere.auth.mfa.UserMfa;
+import com.hiresphere.auth.mfa.UserMfaRepository;
 import com.hiresphere.common.exception.AppException;
 import com.hiresphere.common.exception.BadRequestException;
 import com.hiresphere.common.exception.DuplicateResourceException;
@@ -34,6 +37,8 @@ public class AuthService {
     private final RefreshTokenService refreshTokenService;
     private final LoginAttemptService loginAttemptService;
     private final EmailVerificationService emailVerificationService;
+    private final UserMfaRepository userMfaRepository;
+    private final MfaChallengeStore mfaChallengeStore;
     private final ApplicationEventPublisher events;
 
     private String dummyHash;
@@ -86,9 +91,28 @@ public class AuthService {
 
         loginAttemptService.reset(key);
 
+        boolean mfaEnabled = userMfaRepository.findById(user.getId())
+                .map(UserMfa::isEnabled)
+                .orElse(false);
+        if (mfaEnabled) {
+            return AuthResponse.mfaChallenge(mfaChallengeStore.create(user.getId()));
+        }
+
         Instant now = Instant.now();
         userRepository.touchLastLogin(user.getId(), now, now.minus(LAST_LOGIN_THROTTLE));
 
+        return buildResponse(user, refreshTokenService.issueNewFamily(user.getId()));
+    }
+
+    @Transactional
+    public AuthResponse issueSessionForUser(Long userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new AppException(HttpStatus.UNAUTHORIZED, "User not found"));
+        if (!user.isEnabled()) {
+            throw new AppException(HttpStatus.FORBIDDEN, "Account is disabled");
+        }
+        Instant now = Instant.now();
+        userRepository.touchLastLogin(user.getId(), now, now.minus(LAST_LOGIN_THROTTLE));
         return buildResponse(user, refreshTokenService.issueNewFamily(user.getId()));
     }
 
@@ -113,7 +137,7 @@ public class AuthService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new AppException(HttpStatus.UNAUTHORIZED, "User not found"));
         user.invalidateSessions();
-        refreshTokenService.revokeAllForUser(userId);   // pehle flush karta hai, phir context saaf
+        refreshTokenService.revokeAllForUser(userId);
         events.publishEvent(new SessionsInvalidatedEvent(userId));
     }
 
