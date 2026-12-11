@@ -146,4 +146,43 @@ public class CareerCoachService {
         }
         return sb.isEmpty() ? "Profile not filled yet." : sb.toString();
     }
+
+    public record PreparedTurn(String systemPrompt, String prompt, MessageDto userMessage) {
+    }
+
+    @Transactional
+    public PreparedTurn prepareAndSaveUserTurn(Long userId, String rawMessage) {
+        String cleanUserText = rawMessage.trim();
+
+        List<CareerCoachMessage> recent = new ArrayList<>(
+                messageRepository.findTop20ByUserIdOrderByCreatedAtDesc(userId));
+        Collections.reverse(recent);
+        List<CareerCoachMessage> window = recent.size() > MEMORY_WINDOW
+                ? recent.subList(recent.size() - MEMORY_WINDOW, recent.size())
+                : recent;
+
+        String profileBlock = UntrustedText.wrap("CANDIDATE_PROFILE", buildProfileSummary(userId), 3000).block();
+        String historyBlock = buildHistoryText(window);
+        String questionBlock = UntrustedText.wrap("USER_MESSAGE", cleanUserText, 1500).block();
+
+        String prompt = """
+                %s
+
+                Recent Conversation:
+                %s
+
+                Latest Question:
+                %s
+                """.formatted(profileBlock, historyBlock, questionBlock);
+
+        CareerCoachMessage savedUser = messageRepository.save(
+                new CareerCoachMessage(userId, "USER", cleanUserText));
+
+        return new PreparedTurn(SYSTEM_PROMPT, prompt, MessageDto.from(savedUser));
+    }
+
+    @Transactional
+    public MessageDto saveAssistantReply(Long userId, String content) {
+        return MessageDto.from(messageRepository.save(new CareerCoachMessage(userId, "ASSISTANT", content)));
+    }
 }

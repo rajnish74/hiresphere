@@ -24,6 +24,7 @@ import java.util.List;
 public class CareerCoachController {
 
     private final CareerCoachService coachService;
+    private final CareerCoachStreamService streamService;
 
     public record SendMessageRequest(@NotBlank @Size(max = 1500) String message) {
     }
@@ -48,5 +49,14 @@ public class CareerCoachController {
     public ApiResponse<Void> clear(@AuthenticationPrincipal Jwt jwt) {
         coachService.clearHistory(Long.valueOf(jwt.getSubject()));
         return ApiResponse.ok("Chat cleared", null);
+    }
+
+    @Operation(summary = "Stream a reply from the AI Career Coach via SSE")
+    @RateLimit(RateLimitPolicy.AI)
+    @PostMapping(value = "/messages/stream", produces = org.springframework.http.MediaType.TEXT_EVENT_STREAM_VALUE)
+    public org.springframework.web.servlet.mvc.method.annotation.SseEmitter stream(
+            @AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody SendMessageRequest request) {
+        return streamService.streamChat(Long.valueOf(jwt.getSubject()), request.message());
     }
 }
