@@ -1,9 +1,6 @@
 package com.hiresphere.ai.controller;
 
-import com.hiresphere.ai.resume.ResumeProfileParserService;
-import com.hiresphere.ai.resume.ResumeSkillSuggestionService;
-import com.hiresphere.ai.resume.ResumeSkillSuggestions;
-import com.hiresphere.ai.resume.ResumeSkillsRequest;
+import com.hiresphere.ai.resume.*;
 import com.hiresphere.common.dto.ApiResponse;
 import com.hiresphere.ratelimit.RateLimit;
 import com.hiresphere.ratelimit.RateLimitPolicy;
@@ -28,6 +25,13 @@ public class CandidateResumeAiController {
 
     private final ResumeSkillSuggestionService service;
     private final ResumeProfileParserService parserService;
+    private final JobApplicationAiService applicationAiService;
+
+    public record TailorApplicationRequest(
+            @jakarta.validation.constraints.NotNull Long jobId,
+            String tone,
+            @jakarta.validation.constraints.AssertTrue boolean consent
+    ) {}
 
     @Operation(summary = "Suggest skills from my uploaded resume",
             description = "Reads your resume PDF, removes contact details and asks the AI which skills it mentions. "
@@ -47,5 +51,15 @@ public class CandidateResumeAiController {
             @Valid @RequestBody ResumeSkillsRequest request) {
         return ApiResponse.ok("Resume parsed for review",
                 parserService.parse(Long.valueOf(jwt.getSubject())));
+    }
+
+    @Operation(summary = "Generate tailored cover letter & resume suggestions for a job")
+    @RateLimit(RateLimitPolicy.AI)
+    @PostMapping("/tailor-application")
+    public ApiResponse<JobApplicationAiService.TailoredApplicationResult> tailorApplication(
+            @AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody TailorApplicationRequest request) {
+        return ApiResponse.ok(applicationAiService.tailor(
+                Long.valueOf(jwt.getSubject()), request.jobId(), request.tone()));
     }
 }
