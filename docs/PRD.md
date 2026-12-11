@@ -3,7 +3,7 @@
 | Field | Value |
 | :--- | :--- |
 | **Product** | HireSphere (AI-Powered Hiring, Screening & Live Interviewing Platform) |
-| **Status** | Phase 1 Complete (Modular Monolith · Flyway `V1`–`V37`) |
+| **Status** | Phase 1 + Track 1 Complete (Modular Monolith · Flyway `V1`–`V40`) |
 | **Target Users** | Tech Candidates, Startups & Hiring Teams, Platform Administrators |
 | **Architecture** | Spring Boot 4.1.2 (Java 21) · PostgreSQL 17 · Redis 7 · React 19 · TypeScript |
 
@@ -25,11 +25,12 @@ Technical hiring today is broken across two sides:
 - Provide an end-to-end hiring workflow from Job Publishing → Screening OA → Live Video + Code Interview → Scorecard → Digitally Signed Offer (`HIRED`).
 - Deliver high-signal, privacy-preserving AI assistance (zero PII sent to LLMs, deterministic fallbacks when AI is degraded).
 - Support multi-role company collaboration (`OWNER`, `HIRING_MANAGER`, `INTERVIEWER`) with strict backend + UI RBAC.
+- Enforce production security guardrails (distributed Redis rate limiting, RFC 6238 TOTP 2FA/MFA, and HMAC-SHA256 signed outbound webhooks).
 - Maintain clean modular domain boundaries so high-load subsystems can be extracted into Microservices without rewriting business logic.
 
 ### Non-Goals (Intentional Scope Boundaries)
 - **Not a Social Network:** No LinkedIn-style social feed, likes, or follower graph — keeps focus strictly on hiring velocity.
-- **Not an HRIS / Payroll System:** ATS scope cleanly concludes at digitally signed Offer Acceptance (`HIRED`); post-joining payroll/PF/leave management is intentionally out of scope.
+- **Not an HRIS / Payroll System:** ATS scope cleanly concludes at digitally signed Offer Acceptance (`HIRED`); post-joining payroll/PF/leave management is intentionally out of scope (external HRMS tools integrate via Outbound Webhooks).
 - **No Unverified Job Scraping:** Only verified employer organizations (`APPROVED`) can publish live openings.
 
 ---
@@ -40,7 +41,8 @@ Technical hiring today is broken across two sides:
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | Browse / Semantic Search / Apply / Job Alerts | Yes | Public Read | Public Read | Public Read | Public Read |
 | AI Mock Interview / Resume Studio / Skill Badges | Yes | No | No | No | No |
-| Edit Company Profile & Manage Hiring Team | No | Yes | No (`403`) | No (`403`) | Moderate |
+| Opt-in TOTP 2FA & Recovery Backup Codes | Yes | Yes | Yes | Yes | Yes |
+| Edit Company Profile, Webhooks & Manage Hiring Team | No | Yes | No (`403`) | No (`403`) | Moderate |
 | Create / Publish / Close / Delete Jobs | No | Yes | Yes | No (`403`) | Moderate |
 | Move Pipeline Stages / Bulk Actions / Send Offers | No | Yes | Yes | No (`403`) | Read-Only |
 | View Candidates / AI Kit / Video Room / Scorecards | Own Only | Yes | Yes | Yes | Read-Only |
@@ -50,10 +52,12 @@ Technical hiring today is broken across two sides:
 
 ## 4. Functional Requirements & Acceptance Criteria
 
-### FR-1: Identity, Stateless OAuth2 & Security
+### FR-1: Identity, Stateless OAuth2, TOTP 2FA & Rate Limiting
 - Users can register/login with Email/Password or Google/GitHub OAuth2.
 - OAuth2 uses single-use Redis CSRF `state` tokens (5-min TTL) and server-side `POST /auth/oauth/exchange`; existing verified emails auto-link without duplicate accounts.
 - `ADMIN` registration is strictly blocked on public signup and OAuth flows.
+- Any user can opt in to **TOTP 2FA (RFC 6238)** via QR code (Google Authenticator / Authy), receiving 8 single-use recovery backup codes; login enforces a two-step Redis challenge token before issuing JWTs.
+- Sensitive endpoints (login, AI extraction, code execution) are protected by **Distributed Redis Sliding-Window Rate Limiting** returning `HTTP 429` with `Retry-After` headers.
 
 ### FR-2: Discovery, Hybrid Semantic Search & Saved Job Alerts
 - Public job board supports server-side pagination (`10/page`), work mode, salary bands, and Hybrid Semantic Search (65% Gemini cosine similarity + 35% keyword score, filtered at `>= 40%` relevance).
@@ -70,8 +74,8 @@ Technical hiring today is broken across two sides:
 - Browser `visibilitychange` tracks tab switches; server grades answers without exposing `correctOption` while `IN_PROGRESS`.
 
 ### FR-5: Live WebRTC Video Room & Self-Hosted Code Execution
-- Confirmed interviews generate authorized one-time room tickets (`@Transactional(readOnly = true)`) enforcing participant checks, cancellation blocks, and `endsAt + 30m` expiry.
-- Peer-to-peer WebRTC supports audio/video, screen share, and synced Live Code Pad.
+- Confirmed interviews generate unique shareable room codes (`hs-xxxx-xxxx`) and authorized one-time room tickets (`@Transactional(readOnly = true)`) enforcing participant checks, cancellation/completion blocks, and `endsAt + 30m` expiry.
+- Peer-to-peer WebRTC supports audio/video, screen share (with automatic camera restore on share end), room completion broadcast (`room_ended`), and synced Live Code Pad.
 - Code executes safely: JavaScript in browser Web Workers (3s timeout); Java 21 & Python 3 in isolated container temp directories (5s timeout, `-Xmx128m`, 16KB output cap).
 
 ### FR-6: Structured Multi-Round Scorecards
@@ -92,6 +96,10 @@ Technical hiring today is broken across two sides:
 - Automated Spam Guard detects duplicate openings, scam wording (`registration fee`, `pay to apply`), and missing corporate domains.
 - Any authenticated user can download a complete personal data archive (`hiresphere-my-data.json`) excluding password hashes.
 
+### FR-10: Signed Outbound Employer Webhooks
+- Company owners register external HTTPS webhook URLs and subscribe to hiring lifecycle events (`APPLICATION_SUBMITTED`, `APPLICATION_STAGE_CHANGED`, `INTERVIEW_SCHEDULED`, `OFFER_SENT`, `OFFER_ACCEPTED`, `OFFER_DECLINED`).
+- Every delivery is signed with `HMAC-SHA256` (`X-HireSphere-Signature: t=<epoch>,v1=<hex>`), guarded against SSRF targets, retried with exponential backoff (`1m → 5m → 15m`), and inspectable via live Delivery Logs, Test Ping, and 1-click manual retry.
+
 ---
 
 ## 5. Edge Cases & Security Guardrails
@@ -101,6 +109,9 @@ Technical hiring today is broken across two sides:
 | Candidate withdraws application | Employer resume download/preview immediately disabled; OA assignment blocked |
 | Company edits legal name or website after `APPROVED` | Anti-fraud rule automatically resets company to `PENDING` for admin re-verification |
 | `INTERVIEWER` attempts stage move, job delete, or offer send | `WorkspaceRbacInterceptor` returns `403 Forbidden`; UI hides restricted controls |
+| Brute-force login or AI/sandbox quota spam | Atomic Redis Lua sliding-window limiter returns `429 Too Many Requests` + `Retry-After` before hitting DB/BCrypt |
+| Replayed TOTP code within the same 30s window | `last_used_step` check rejects any code at or below the previously verified time step |
+| Webhook URL targets `localhost`, `127.0.0.1`, or `169.254.*` | SSRF validator rejects endpoint registration with `400 Bad Request` |
 | Gemini API outage or quota exhaustion | Circuit breaker opens; deterministic template/trigram fallback keeps core hiring 100% functional |
 | Duplicate OAuth callback in React 19 StrictMode | `useRef` guard ensures one-time authorization code is exchanged exactly once |
 
@@ -111,4 +122,4 @@ Technical hiring today is broken across two sides:
 - **Hiring Velocity:** Median time from `APPLIED` → `SHORTLISTED` and `INTERVIEW` → `HIRED`.
 - **Offer Conversion:** Percentage of digital offers accepted before expiry.
 - **Screening Quality:** Round 1 OA completion rate and proctoring integrity (`tabSwitchCount == 0`).
-- **System Reliability:** API p95 latency (`< 250ms` non-AI), SSE delivery latency (`< 200ms`), and AI cache hit rate.
+- **System Reliability:** API p95 latency (`< 250ms` non-AI), SSE delivery latency (`< 200ms`), webhook delivery success rate, and AI cache hit rate.

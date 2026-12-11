@@ -6,19 +6,25 @@ All REST endpoints are prefixed with `/api/v1` and return the standard envelope:
   "success": true,
   "message": "Human-readable status",
   "data": { },
-  "timestamp": "2026-12-06T12:00:00Z"
+  "timestamp": "2026-12-11T12:00:00Z"
 }
 ```
-Protected endpoints require `Authorization: Bearer <accessToken>` (HS256 JWT).
+Protected endpoints require `Authorization: Bearer <accessToken>` (HS256 JWT). Rate-limited endpoints return `HTTP 429 Too Many Requests` with `Retry-After` and `X-RateLimit-*` headers.
 
 ---
 
-## 1. Authentication & Stateless OAuth2
+## 1. Authentication, TOTP 2FA & Stateless OAuth2
 
 | Method | Endpoint | Access | Description |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/auth/register` | Public | Register Candidate or Recruiter account (`ADMIN` blocked) |
-| `POST` | `/auth/login` | Public | Authenticate with email/password + brute-force defense |
+| `POST` | `/auth/login` | Public | Authenticate with email/password + Redis sliding-window rate limit (returns `mfaRequired` + `mfaChallengeToken` if 2FA is active) |
+| `POST` | `/auth/mfa/verify-login` | Public | Verify Gate 2 TOTP 6-digit code or single-use backup code with `challengeToken` and issue JWT session |
+| `GET` | `/auth/mfa/status` | Authenticated | Check 2FA status (`enabled`, `enabledAt`, `remainingBackupCodes`) |
+| `POST` | `/auth/mfa/setup` | Authenticated | Generate encrypted TOTP secret and `otpauth://` URI for QR onboarding |
+| `POST` | `/auth/mfa/enable` | Authenticated | Confirm first 6-digit TOTP code, activate 2FA, and return 8 one-time backup codes |
+| `POST` | `/auth/mfa/disable` | Authenticated | Verify current password + valid TOTP/backup code and disable 2FA |
+| `POST` | `/auth/mfa/backup-codes/regenerate` | Authenticated | Verify TOTP code and replace all 8 backup codes |
 | `POST` | `/auth/refresh` | Public | Rotate refresh token family & issue new JWT |
 | `POST` | `/auth/logout` | Public | Revoke current refresh token |
 | `POST` | `/auth/logout-all` | Authenticated | Increment `tokenVersion` & invalidate all sessions |
@@ -60,7 +66,7 @@ Protected endpoints require `Authorization: Bearer <accessToken>` (HS256 JWT).
 
 ---
 
-## 4. Recruiter & Hiring Team APIs (`ROLE_RECRUITER`)
+## 4. Recruiter, Hiring Team & Webhooks APIs (`ROLE_RECRUITER`)
 
 *Note: Mutating job, stage, offer, and bulk endpoints are restricted to `OWNER` and `HIRING_MANAGER` by `WorkspaceRbacInterceptor` (`INTERVIEWER` receives `403 Forbidden`).*
 
@@ -68,6 +74,7 @@ Protected endpoints require `Authorization: Bearer <accessToken>` (HS256 JWT).
 | :--- | :--- | :--- |
 | `GET` / `POST` / `PUT` | `/recruiter/company` | View workspace company; Owner-only create/update |
 | `GET` / `POST` / `PATCH` / `DELETE` | `/recruiter/team` (`/invite`, `/accept-invite`, `/{id}/role`) | Multi-role hiring team management (`OWNER`, `HIRING_MANAGER`, `INTERVIEWER`) |
+| `GET` / `POST` / `PATCH` / `DELETE` | `/recruiter/webhooks` (`/{id}/toggle`, `/{id}/test`, `/{id}/deliveries`, `/deliveries/{id}/retry`) | Manage HMAC-SHA256 signed outbound webhooks, send test `PING`, inspect delivery logs, and manually retry failed deliveries |
 | `GET` / `POST` / `PUT` / `DELETE` | `/recruiter/jobs` (`/{id}/publish`, `/{id}/close`) | Full job lifecycle management (emits `JobPublishedEvent`) |
 | `POST` | `/recruiter/ai/job-description` | AI Job Description Writer from structured brief |
 | `POST` | `/recruiter/language-check` | Free, instant Inclusive Language & Bias Checker |
@@ -90,8 +97,9 @@ Protected endpoints require `Authorization: Bearer <accessToken>` (HS256 JWT).
 | `POST` / `GET` | `/notifications/stream-ticket` & `/notifications/stream` | Issue one-time ticket & open real-time SSE notification stream |
 | `GET` / `POST` | `/applications/{id}/messages` | Application-scoped Recruiter ↔ Candidate real-time chat |
 | `POST` / `GET` | `/interviews/propose`, `/interviews/{id}/confirm`, `/interviews/{id}/ics` | Multi-slot interview scheduler & RFC 5545 `.ics` download |
-| `POST` / `GET` | `/interview-rooms/{id}/ticket`, `/{id}/events`, `/{id}/signal` | WebRTC P2P signaling & live collaborative code sync |
-| `POST` | `/interview-rooms/execute-code` | Self-hosted sandboxed Java 21 & Python 3 code execution (5s timeout) |
+| `POST` | `/recruiter/interviews/{id}/complete` | Mark interview `COMPLETED` and broadcast `room_ended` SSE event to close room |
+| `POST` / `GET` | `/interview-rooms/{roomKey}/ticket`, `/{roomKey}/events`, `/{roomKey}/signal` | WebRTC P2P signaling & live collaborative code sync (supports numeric ID or `hs-xxxx-xxxx` room code) |
+| `POST` | `/interview-rooms/execute-code` | Self-hosted sandboxed Java 21 & Python 3 code execution (5s timeout, rate-limited) |
 
 ---
 
