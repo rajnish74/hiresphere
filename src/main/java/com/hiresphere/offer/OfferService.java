@@ -11,6 +11,8 @@ import com.hiresphere.notification.service.InAppNotificationService;
 import com.hiresphere.recruiter.entity.Company;
 import com.hiresphere.recruiter.repository.CompanyRepository;
 import com.hiresphere.user.repository.UserRepository;
+import com.hiresphere.webhook.WebhookDispatcher;
+import com.hiresphere.webhook.WebhookEventType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -18,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -30,6 +33,7 @@ public class OfferService {
     private final UserRepository userRepository;
     private final OfferLetterPdfGenerator pdfGenerator;
     private final OfferEmailService offerEmailService;
+    private final WebhookDispatcher webhookDispatcher;
 
     @Transactional(readOnly = true)
     public OfferDtos.OfferResponse getForRecruiter(Long recruiterUserId, Long applicationId) {
@@ -105,6 +109,13 @@ public class OfferService {
         userRepository.findById(app.getCandidateUserId())
                 .ifPresent(u -> offerEmailService.sendOfferToCandidate(u.getEmail(), saved, pdf));
 
+        webhookDispatcher.dispatch(saved.getCompanyId(), WebhookEventType.OFFER_SENT, Map.of(
+                "offerId", saved.getId(),
+                "applicationId", saved.getApplicationId(),
+                "candidateName", saved.getCandidateName(),
+                "jobTitle", saved.getJobTitle(),
+                "offeredCtc", saved.getOfferedCtc()
+        ));
         return OfferDtos.OfferResponse.from(saved);
     }
 
@@ -176,6 +187,13 @@ public class OfferService {
         userRepository.findById(offer.getCandidateUserId())
                 .ifPresent(candidate -> offerEmailService.sendSignedCopyToCandidate(candidate.getEmail(), saved, signedPdf));
 
+        webhookDispatcher.dispatch(saved.getCompanyId(), WebhookEventType.OFFER_ACCEPTED, Map.of(
+                "offerId", saved.getId(),
+                "applicationId", saved.getApplicationId(),
+                "candidateName", saved.getCandidateName(),
+                "jobTitle", saved.getJobTitle(),
+                "signedName", saved.getSignedName()
+        ));
         return OfferDtos.OfferResponse.from(saved);
     }
 
@@ -208,6 +226,13 @@ public class OfferService {
                 )
         );
 
+        webhookDispatcher.dispatch(saved.getCompanyId(), WebhookEventType.OFFER_DECLINED, Map.of(
+                "offerId", saved.getId(),
+                "applicationId", saved.getApplicationId(),
+                "candidateName", saved.getCandidateName(),
+                "jobTitle", saved.getJobTitle(),
+                "reason", saved.getDeclineReason() != null ? saved.getDeclineReason() : ""
+        ));
         return OfferDtos.OfferResponse.from(saved);
     }
 

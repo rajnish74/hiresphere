@@ -17,7 +17,10 @@ import com.hiresphere.notification.entity.NotificationType;
 import com.hiresphere.notification.service.EmailService;
 import com.hiresphere.notification.service.InAppNotificationService;
 import com.hiresphere.notification.stream.NotificationStreamHub;
+import com.hiresphere.recruiter.repository.CompanyRepository;
 import com.hiresphere.user.service.UserService;
+import com.hiresphere.webhook.WebhookDispatcher;
+import com.hiresphere.webhook.WebhookEventType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -51,6 +54,8 @@ public class InterviewScheduleService {
     private final EmailService emailService;
     private final UserService userService;
     private final InAppNotificationService notificationService;
+    private final CompanyRepository companyRepository;
+    private final WebhookDispatcher webhookDispatcher;
 
     @Value("${app.frontend-url:http://localhost:5173}")
     private String frontendUrl;
@@ -106,6 +111,14 @@ public class InterviewScheduleService {
         );
 
         streamHub.nudge(app.candidateUserId());
+        companyRepository.findByOwnerId(recruiterId).ifPresent(company ->
+                webhookDispatcher.dispatch(company.getId(), WebhookEventType.INTERVIEW_SCHEDULED, Map.of(
+                        "interviewId", saved.getId(),
+                        "applicationId", saved.getApplicationId(),
+                        "candidateName", saved.getCandidateName(),
+                        "jobTitle", saved.getJobTitle(),
+                        "roundTitle", saved.getRoundTitle()
+                )));
         return InterviewResponse.from(saved);
     }
 
