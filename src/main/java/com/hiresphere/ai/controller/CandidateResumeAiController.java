@@ -1,5 +1,6 @@
 package com.hiresphere.ai.controller;
 
+import com.hiresphere.ai.resume.ResumeProfileParserService;
 import com.hiresphere.ai.resume.ResumeSkillSuggestionService;
 import com.hiresphere.ai.resume.ResumeSkillSuggestions;
 import com.hiresphere.ai.resume.ResumeSkillsRequest;
@@ -26,14 +27,25 @@ import org.springframework.web.bind.annotation.RestController;
 public class CandidateResumeAiController {
 
     private final ResumeSkillSuggestionService service;
+    private final ResumeProfileParserService parserService;
 
     @Operation(summary = "Suggest skills from my uploaded resume",
             description = "Reads your resume PDF, removes contact details and asks the AI which skills it mentions. "
                     + "Nothing is saved: you choose which ones to add. consent must be true")
     @PostMapping("/resume-skills")
-    @RateLimit(RateLimitPolicy.AI)
     public ApiResponse<ResumeSkillSuggestions> resumeSkills(@AuthenticationPrincipal Jwt jwt,
                                                             @Valid @RequestBody ResumeSkillsRequest request) {
         return ApiResponse.ok(service.suggest(Long.valueOf(jwt.getSubject())));
+    }
+
+    @Operation(summary = "Parse uploaded resume into profile fields",
+            description = "Extracts headline, bio, skills, experience, education and projects for review before saving.")
+    @PostMapping("/parse-resume")
+    @RateLimit(RateLimitPolicy.AI)
+    public ApiResponse<ResumeProfileParserService.ParsedResumeResponse> parseResume(
+            @AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody ResumeSkillsRequest request) {
+        return ApiResponse.ok("Resume parsed for review",
+                parserService.parse(Long.valueOf(jwt.getSubject())));
     }
 }
