@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---------- Stage 1: build ----------
-FROM eclipse-temurin:21-jdk-alpine AS build
+FROM eclipse-temurin:25-jdk-alpine AS build
 WORKDIR /workspace
 COPY .mvn .mvn
 COPY mvnw pom.xml ./
@@ -11,7 +11,7 @@ RUN --mount=type=cache,target=/root/.m2 \
     ./mvnw -B -q -DskipTests package && cp target/*.jar /workspace/app.jar
 
 # ---------- Stage 2: run (JDK 21 + Python 3 for Live Interview Code Execution) ----------
-FROM eclipse-temurin:21-jdk-alpine
+FROM eclipse-temurin:25-jdk-alpine
 RUN apk add --no-cache python3 \
     && addgroup -S app && adduser -S -G app app \
     && mkdir -p /app/uploads/resumes \
