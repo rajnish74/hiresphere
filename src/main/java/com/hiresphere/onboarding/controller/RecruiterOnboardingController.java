@@ -104,4 +104,19 @@ public class RecruiterOnboardingController {
                 .contentType(MediaType.parseMediaType(dl.contentType()))
                 .body(dl.resource());
     }
+
+    @PostMapping("/{planId}/tasks/{taskId}/review")
+    @RateLimit(RateLimitPolicy.WRITE)
+    public ApiResponse<OnboardingPlanDto> reviewTask(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable Long planId,
+            @PathVariable Long taskId,
+            @Valid @RequestBody ReviewTaskRequest request
+    ) {
+        Long userId = Long.parseLong(jwt.getSubject());
+        return ApiResponse.ok(
+                request.approved() ? "Document verified and locked" : "Re-upload requested from candidate",
+                onboardingService.reviewTaskAsRecruiter(userId, planId, taskId, request)
+        );
+    }
 }

@@ -123,7 +123,10 @@ public class OnboardingService {
     }
 
     @Transactional
-    public OnboardingPlanDto startForApplication(Long recruiterUserId, Long applicationId, StartOnboardingRequest req
+    public OnboardingPlanDto startForApplication(
+            Long recruiterUserId,
+            Long applicationId,
+            StartOnboardingRequest req
     ) {
         Company company = requireCompany(recruiterUserId);
 
@@ -236,7 +239,11 @@ public class OnboardingService {
     }
 
     @Transactional
-    public OnboardingPlanDto toggleTaskAsRecruiter(Long recruiterUserId, Long planId, Long taskId, ToggleTaskRequest req
+    public OnboardingPlanDto toggleTaskAsRecruiter(
+            Long recruiterUserId,
+            Long planId,
+            Long taskId,
+            ToggleTaskRequest req
     ) {
         Company company = requireCompany(recruiterUserId);
 
@@ -254,6 +261,21 @@ public class OnboardingService {
 
         task.setCompletion(req.completed(), recruiterUserId, req.completionNote());
         taskRepository.save(task);
+
+        // Notify candidate when HR/IT marks a task as completed
+        if (task.getOwnerType() == TaskOwner.HR && req.completed()) {
+            inAppNotifications.create(
+                    plan.getCandidateUserId(),
+                    NotificationType.APPLICATION_STATUS_CHANGED,
+                    plan.getCompanyName() + " updated your onboarding: " + task.getTitle(),
+                    (req.completionNote() != null && !req.completionNote().isBlank())
+                            ? req.completionNote().trim()
+                            : "Marked complete by HR / IT team.",
+                    "Open Onboarding in HireSphere to view latest Day-1 details.",
+                    NotificationTarget.APPLICATION,
+                    plan.getApplicationId()
+            );
+        }
 
         return syncAndReturn(plan);
     }
@@ -282,7 +304,11 @@ public class OnboardingService {
     }
 
     @Transactional
-    public OnboardingPlanDto toggleTaskAsCandidate(Long candidateUserId, Long planId, Long taskId, ToggleTaskRequest req
+    public OnboardingPlanDto toggleTaskAsCandidate(
+            Long candidateUserId,
+            Long planId,
+            Long taskId,
+            ToggleTaskRequest req
     ) {
         OnboardingPlan plan = planRepository.findByIdAndCandidateUserId(planId, candidateUserId)
                 .orElseThrow(() -> new AppException(
@@ -303,11 +329,16 @@ public class OnboardingService {
             );
         }
 
-        if (req.completed()
-                && task.isRequiresAttachment()
-                && task.getAttachmentStorageKey() == null) {
+        // Strict lock rules for document tasks
+        if (task.getReviewStatus() == TaskReviewStatus.VERIFIED && task.isRequiresAttachment()) {
             throw new BadRequestException(
-                    "Please upload the required proof document before completing this task"
+                    "This document has been verified by HR and is locked"
+            );
+        }
+
+        if (task.isRequiresAttachment()) {
+            throw new BadRequestException(
+                    "Document tasks are verified by HR after upload and cannot be manually toggled"
             );
         }
 
@@ -472,6 +503,13 @@ public class OnboardingService {
             );
         }
 
+        // Prevent replacing an attachment after HR verification
+        if (task.getReviewStatus() == TaskReviewStatus.VERIFIED) {
+            throw new BadRequestException(
+                    "This document is already verified by HR and cannot be replaced"
+            );
+        }
+
         if (file == null || file.isEmpty()) {
             throw new BadRequestException("Please select a file to upload");
         }
@@ -496,7 +534,7 @@ public class OnboardingService {
         String newKey;
 
         try {
-            newKey = fileStorageService.store(file.getInputStream(), "." + ext);
+            newKey = fileStorageService.store(file.getInputStream(), ext);
         } catch (IOException ex) {
             throw new AppException(
                     HttpStatus.INTERNAL_SERVER_ERROR,
@@ -512,12 +550,7 @@ public class OnboardingService {
                 ? file.getContentType()
                 : "application/octet-stream";
 
-        task.attachFile(newKey, originalName, contentType);
-        task.setCompletion(
-                true,
-                candidateUserId,
-                "Uploaded document: " + originalName
-        );
+        task.submitAttachment(newKey, originalName, contentType, candidateUserId);
 
         taskRepository.save(task);
 
@@ -634,5 +667,39 @@ public class OnboardingService {
 
     private LocalDate maxDate(LocalDate a, LocalDate b) {
         return a.isAfter(b) ? a : b;
+    }
+
+    @Transactional
+    public OnboardingPlanDto reviewTaskAsRecruiter(
+            Long recruiterUserId, Long planId, Long taskId, ReviewTaskRequest req
+    ) {
+        Company company = requireCompany(recruiterUserId);
+        OnboardingPlan plan = planRepository.findByIdAndCompanyId(planId, company.getId())
+                .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "Onboarding plan not found"));
+        OnboardingTask task = taskRepository.findByIdAndPlanId(taskId, plan.getId())
+                .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "Onboarding task not found"));
+
+        if (!req.approved() && (req.reviewNote() == null || req.reviewNote().isBlank())) {
+            throw new BadRequestException("Please enter a short reason when requesting a re-upload");
+        }
+
+        task.applyHrReview(req.approved(), recruiterUserId, req.reviewNote());
+        taskRepository.save(task);
+
+        inAppNotifications.create(
+                plan.getCandidateUserId(),
+                NotificationType.APPLICATION_STATUS_CHANGED,
+                req.approved()
+                        ? "Document verified: " + task.getTitle()
+                        : "Re-upload requested: " + task.getTitle(),
+                req.approved()
+                        ? plan.getCompanyName() + " verified and locked this item."
+                        : req.reviewNote().trim(),
+                "Open Onboarding in HireSphere for details.",
+                NotificationTarget.APPLICATION,
+                plan.getApplicationId()
+        );
+
+        return syncAndReturn(plan);
     }
 }

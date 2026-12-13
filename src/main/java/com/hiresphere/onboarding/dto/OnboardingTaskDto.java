@@ -3,6 +3,7 @@ package com.hiresphere.onboarding.dto;
 import com.hiresphere.onboarding.entity.OnboardingTask;
 import com.hiresphere.onboarding.entity.TaskCategory;
 import com.hiresphere.onboarding.entity.TaskOwner;
+import com.hiresphere.onboarding.entity.TaskReviewStatus;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -19,6 +20,8 @@ public record OnboardingTaskDto(
         boolean requiresAttachment,
         boolean hasAttachment,
         String attachmentFileName,
+        TaskReviewStatus reviewStatus,
+        String reviewNote,
         boolean completed,
         boolean overdue,
         Instant completedAt,
@@ -40,6 +43,8 @@ public record OnboardingTaskDto(
                 t.isRequiresAttachment(),
                 t.getAttachmentStorageKey() != null,
                 t.getAttachmentFileName(),
+                t.getReviewStatus(),
+                t.getReviewNote(),
                 t.isCompleted(),
                 isOverdue,
                 t.getCompletedAt(),

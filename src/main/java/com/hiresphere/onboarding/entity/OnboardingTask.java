@@ -67,6 +67,13 @@ public class OnboardingTask {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "review_status", nullable = false, length = 24)
+    private TaskReviewStatus reviewStatus = TaskReviewStatus.PENDING;
+
+    @Column(name = "review_note", length = 500)
+    private String reviewNote;
+
     public OnboardingTask(Long planId, String title, String description,
                           TaskCategory category, TaskOwner ownerType,
                           LocalDate dueDate, int sortOrder) {
@@ -93,13 +100,45 @@ public class OnboardingTask {
         this.attachmentFileName = fileName;
         this.attachmentContentType = contentType;
     }
+    public void submitAttachment(String storageKey, String fileName, String contentType, Long candidateUserId) {
+        this.attachmentStorageKey = storageKey;
+        this.attachmentFileName = fileName;
+        this.attachmentContentType = contentType;
+        this.reviewStatus = TaskReviewStatus.SUBMITTED;
+        this.reviewNote = null;
+        this.completed = false;
+        this.completedAt = null;
+        this.completedByUserId = candidateUserId;
+        this.completionNote = "Uploaded document: " + fileName;
+    }
+
+    public void applyHrReview(boolean approved, Long reviewerUserId, String note) {
+        String cleanNote = (note != null && !note.isBlank()) ? note.trim() : null;
+        this.reviewNote = cleanNote;
+        if (approved) {
+            this.reviewStatus = TaskReviewStatus.VERIFIED;
+            this.completed = true;
+            this.completedAt = Instant.now();
+            this.completedByUserId = reviewerUserId;
+        } else {
+            this.reviewStatus = TaskReviewStatus.CHANGES_REQUESTED;
+            this.completed = false;
+            this.completedAt = null;
+            this.completedByUserId = null;
+        }
+    }
+
     public void setCompletion(boolean done, Long actorUserId, String note) {
         this.completed = done;
         if (done) {
+            this.reviewStatus = TaskReviewStatus.VERIFIED;
             this.completedAt = Instant.now();
             this.completedByUserId = actorUserId;
             this.completionNote = (note != null && !note.isBlank()) ? note.trim() : null;
         } else {
+            this.reviewStatus = this.attachmentStorageKey != null
+                    ? TaskReviewStatus.SUBMITTED
+                    : TaskReviewStatus.PENDING;
             this.completedAt = null;
             this.completedByUserId = null;
             this.completionNote = null;
