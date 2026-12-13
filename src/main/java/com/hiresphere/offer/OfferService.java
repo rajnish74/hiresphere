@@ -2,6 +2,7 @@ package com.hiresphere.offer;
 
 import com.hiresphere.application.entity.ApplicationStatus;
 import com.hiresphere.application.entity.JobApplication;
+import com.hiresphere.application.event.ApplicationStatusChangedEvent;
 import com.hiresphere.application.repository.JobApplicationRepository;
 import com.hiresphere.common.exception.AppException;
 import com.hiresphere.common.exception.BadRequestException;
@@ -14,6 +15,7 @@ import com.hiresphere.user.repository.UserRepository;
 import com.hiresphere.webhook.WebhookDispatcher;
 import com.hiresphere.webhook.WebhookEventType;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,6 +36,7 @@ public class OfferService {
     private final OfferLetterPdfGenerator pdfGenerator;
     private final OfferEmailService offerEmailService;
     private final WebhookDispatcher webhookDispatcher;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional(readOnly = true)
     public OfferDtos.OfferResponse getForRecruiter(Long recruiterUserId, Long applicationId) {
@@ -142,16 +145,23 @@ public class OfferService {
                 .orElse(null);
     }
 
+
     @Transactional
-    public OfferDtos.OfferResponse accept(Long candidateUserId, Long applicationId, String signedName) {
+    public OfferDtos.OfferResponse accept(
+            Long candidateUserId,
+            Long applicationId,
+            String signedName
+    ) {
         JobApplication app = applicationRepository.findByIdAndCandidateUserId(applicationId, candidateUserId)
                 .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "Application not found"));
+
         JobOffer offer = offerRepository.findByApplicationIdAndCandidateUserId(applicationId, candidateUserId)
                 .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "No offer found"));
 
         if (offer.getStatus() != OfferStatus.SENT) {
             throw new AppException(HttpStatus.CONFLICT, "This offer is no longer open for acceptance");
         }
+
         if (LocalDate.now().isAfter(offer.getExpiresAt())) {
             throw new AppException(HttpStatus.CONFLICT, "This offer has expired");
         }
@@ -160,12 +170,30 @@ public class OfferService {
         offer.setSignedName(signedName.trim());
         offer.setRespondedAt(Instant.now());
         offer.setUpdatedAt(Instant.now());
+
         JobOffer saved = offerRepository.save(offer);
 
         if (app.getStatus() == ApplicationStatus.OFFER) {
-            app.transitionTo(ApplicationStatus.HIRED, candidateUserId,
-                    "Offer digitally signed and accepted by " + signedName.trim());
+            app.transitionTo(
+                    ApplicationStatus.HIRED,
+                    candidateUserId,
+                    "Offer digitally signed and accepted by " + signedName.trim()
+            );
+
             applicationRepository.save(app);
+
+            eventPublisher.publishEvent(new ApplicationStatusChangedEvent(
+                    app.getId(),
+                    app.getCompanyId(),
+                    app.getCandidateUserId(),
+                    app.getCandidateName(),
+                    app.getJobTitle(),
+                    app.getCompanyName(),
+                    ApplicationStatus.OFFER,
+                    ApplicationStatus.HIRED,
+                    "Offer digitally signed and accepted by " + signedName.trim(),
+                    true
+            ));
         }
 
         companyRepository.findById(offer.getCompanyId()).ifPresent(company ->
@@ -181,9 +209,11 @@ public class OfferService {
         );
 
         byte[] signedPdf = pdfGenerator.generate(saved);
+
         companyRepository.findById(offer.getCompanyId())
                 .flatMap(c -> userRepository.findById(c.getOwnerId()))
                 .ifPresent(owner -> offerEmailService.sendOfferAcceptedToRecruiter(owner.getEmail(), saved, signedPdf));
+
         userRepository.findById(offer.getCandidateUserId())
                 .ifPresent(candidate -> offerEmailService.sendSignedCopyToCandidate(candidate.getEmail(), saved, signedPdf));
 
@@ -194,8 +224,10 @@ public class OfferService {
                 "jobTitle", saved.getJobTitle(),
                 "signedName", saved.getSignedName()
         ));
+
         return OfferDtos.OfferResponse.from(saved);
     }
+
 
     @Transactional
     public OfferDtos.OfferResponse decline(Long candidateUserId, Long applicationId, String reason) {

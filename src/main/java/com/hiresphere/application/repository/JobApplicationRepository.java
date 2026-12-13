@@ -63,4 +63,6 @@ public interface JobApplicationRepository
 
     @Query("select a.createdAt from JobApplication a where a.createdAt >= :since")
     List<Instant> findCreatedAtSince(@Param("since") Instant since);
+
+    List<JobApplication> findByCompanyIdAndStatusOrderByUpdatedAtDesc(Long companyId, ApplicationStatus status);
 }

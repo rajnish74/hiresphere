@@ -68,4 +68,8 @@ public class Referral {
         this.claimedByUserId = userId;
         this.claimedAt = Instant.now();
     }
+
+    public void markHired() {
+        this.status = Status.HIRED;
+    }
 }
