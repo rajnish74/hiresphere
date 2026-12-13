@@ -1,6 +1,6 @@
 # HireSphere — Database Schema & Flyway Migration Ledger
 
-HireSphere uses **PostgreSQL 17** with **Flyway** versioned migrations (`V1` through `V40`) and Hibernate 7 schema validation (`ddl-auto: validate` in production). All core entities use soft-delete (`deleted = false` via `@SQLRestriction`) and UTC `TIMESTAMPTZ` audit timestamps.
+HireSphere uses **PostgreSQL 17** with **Flyway** versioned migrations (`V1` through `V42`) and Hibernate 7 schema validation (`ddl-auto: validate` in production). All core entities use soft-delete (`deleted = false` via `@SQLRestriction`) and UTC `TIMESTAMPTZ` audit timestamps.
 
 ---
 
@@ -13,6 +13,7 @@ erDiagram
     USERS ||--o{ USER_MFA_BACKUP_CODES : "recovers"
     USERS ||--o| CANDIDATE_PROFILES : "owns"
     USERS ||--o| CANDIDATE_GITHUB_PROFILES : "syncs"
+    USERS ||--o{ CAREER_COACH_MESSAGES : "chats_with_ai"
     USERS ||--o{ JOB_ALERTS : "subscribes"
     USERS ||--o{ SKILL_ASSESSMENTS : "takes"
     USERS ||--o{ MOCK_INTERVIEW_SESSIONS : "practices"
@@ -24,6 +25,7 @@ erDiagram
     COMPANIES ||--o{ JOBS : "publishes"
     JOBS ||--o| JOB_EMBEDDINGS : "indexed_by"
     JOBS ||--o| SCREENING_TESTS : "configures"
+    JOBS ||--o{ REFERRALS : "invites"
     JOBS ||--o{ APPLICATIONS : "receives"
     USERS ||--o{ APPLICATIONS : "submits"
     APPLICATIONS ||--o{ APPLICATION_STATUS_HISTORY : "tracks"
@@ -37,7 +39,7 @@ erDiagram
 
 ---
 
-## 2. Domain-Grouped Flyway Migration Ledger (`V1`–`V40`)
+## 2. Domain-Grouped Flyway Migration Ledger (`V1`–`V42`)
 
 ### Identity, Auth, OAuth2 & TOTP MFA
 | Migration | Tables / Changes | Purpose |
@@ -47,17 +49,18 @@ erDiagram
 | `V30` | `user_oauth_accounts` | Google & GitHub OAuth2 account linking (`UNIQUE(provider, provider_user_id)`) |
 | `V39` | `user_mfa`, `user_mfa_backup_codes` | AES-256-GCM encrypted TOTP secret, `enabled`, `last_used_step` replay guard, and SHA-256 hashed single-use backup codes |
 
-### Candidate Profile, Portfolio & Assessments
+### Candidate Profile, Portfolio, Assessments & AI Coach
 | Migration | Tables / Changes | Purpose |
 | :--- | :--- | :--- |
-| `V5`, `V6`, `V14` | `candidate_profiles`, `experiences`, `educations`, `projects`, `skills`, `candidate_skills` | Full 360° candidate profile, work history, education, portfolio, normalized skills |
+| `V5`, `V6`, `V14` | `candidate_profiles`, `experience`, `education`, `projects`, `skills`, `candidate_skills` | Full 360° candidate profile, work history, education, portfolio, normalized skills |
 | `V15` | `profile_views` | Deduplicated recruiter profile-view tracking per day |
 | `V26` | `skill_assessments`, `skill_assessment_questions` | Server-graded MCQ quizzes & Verified Skill Badges |
 | `V27` | `media_assets` | Persistent user avatar & company logo storage metadata |
 | `V28` | `candidate_ai_settings` | Explicit candidate opt-in/opt-out for AI profile review |
 | `V34` | `candidate_github_profiles` | Cached GitHub repos, stars, followers, and top languages |
+| `V41` | `career_coach_messages` | Persistent candidate AI Career Coach chat turns (`USER` / `ASSISTANT`) indexed by `(user_id, created_at DESC)` |
 
-### Companies, Jobs, Semantic Search, Alerts & Webhooks
+### Companies, Jobs, Semantic Search, Alerts, Referrals & Webhooks
 | Migration | Tables / Changes | Purpose |
 | :--- | :--- | :--- |
 | `V7`, `V8`, `V17`, `V18` | `companies`, `jobs`, `job_skills` | Employer verification workflow, job postings, search indexes, application counters, salary periods (`salary_max_annual`) |
@@ -67,6 +70,7 @@ erDiagram
 | `V36` | `company_candidate_tags`, `job_reengagement_invites` | Private Talent Pool tags and 1-click re-engagement job invitations |
 | `V37` | `company_team_members` | Multi-role company workspace membership (`OWNER`, `HIRING_MANAGER`, `INTERVIEWER`) |
 | `V40` | `webhook_endpoints`, `webhook_deliveries` | Company outbound webhook URLs, `whsec_` signing secrets, subscribed events, delivery attempts, HTTP statuses & backoff retry timestamps |
+| `V42` | `referrals` | Company-scoped recruiter referrals (`REF-XXXXXXXX` unique code, `INVITED`/`CLAIMED`/`HIRED` lifecycle, unique index on `(referrer_user_id, job_id, LOWER(candidate_email))`) |
 
 ### ATS Applications, Screening, Interviews, Scorecards & Offers
 | Migration | Tables / Changes | Purpose |
@@ -90,6 +94,6 @@ erDiagram
 ---
 
 ## 3. Data Integrity & Performance Design
-- **Uniqueness Guards:** Composite unique constraints prevent duplicate applications (`job_id, candidate_user_id`), duplicate OAuth links (`provider, provider_user_id`), duplicate team invites (`company_id, member_email`), unique interview `room_code`, and duplicate daily profile views.
-- **Query & Partial Indexing:** Dedicated B-tree indexes on foreign keys (`application_id`, `company_id`, `candidate_user_id`), active flags (`job_alerts.active`), public job search predicates (`status`, `hidden`, `salary_max_annual`), plus PostgreSQL **partial indexes** on `user_mfa_backup_codes(user_id) WHERE used_at IS NULL` and `webhook_deliveries(next_retry_at) WHERE status = 'RETRYING'`.
+- **Uniqueness Guards:** Composite unique constraints prevent duplicate applications (`job_id, candidate_user_id`), duplicate OAuth links (`provider, provider_user_id`), duplicate team invites (`company_id, member_email`), duplicate referrals (`referrer_user_id, job_id, LOWER(candidate_email)`), unique interview `room_code`, unique `referral_code`, and duplicate daily profile views.
+- **Query & Partial Indexing:** Dedicated B-tree indexes on foreign keys (`application_id`, `company_id`, `candidate_user_id`), active flags (`job_alerts.active`), chat recency (`career_coach_messages(user_id, created_at DESC)`), public job search predicates (`status`, `hidden`, `salary_max_annual`), plus PostgreSQL **partial indexes** on `user_mfa_backup_codes(user_id) WHERE used_at IS NULL` and `webhook_deliveries(next_retry_at) WHERE status = 'RETRYING'`.
 - **Explicit Column Mapping:** All JPA entities define explicit snake_case `@Column(name = "...")` mappings to maintain strict compatibility with Hibernate 7 physical naming and Flyway validation.

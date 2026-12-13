@@ -9,9 +9,9 @@ HireSphere is structured as a **package-isolated Modular Monolith** in Spring Bo
 | Domain Group | Packages | Responsibility |
 | :--- | :--- | :--- |
 | **Identity, Security & Guardrails** | `auth`, `auth.mfa`, `oauth`, `ratelimit`, `user`, `team` | Stateless JWT, Refresh Token rotation, RFC 6238 TOTP 2FA/MFA, Google/GitHub OAuth2, Distributed Redis Lua Rate Limiter, Company Workspace RBAC (`WorkspaceRbacInterceptor`) |
-| **Core Hiring & ATS** | `recruiter`, `job`, `candidate`, `application`, `bulkops`, `talentpool`, `offer`, `scorecard`, `feedback` | Companies, Jobs, Candidate 360° Profiles, ATS Lifecycle, Digital PDFBox Offers, Multi-round Scorecards, Bulk Email Templates, Talent Pool, Rejection Insights |
+| **Core Hiring & ATS** | `recruiter`, `job`, `job.salary`, `candidate`, `application`, `bulkops`, `talentpool`, `referral`, `offer`, `scorecard`, `feedback` | Companies, Jobs, SQL Salary Percentiles, Candidate 360° Profiles, ATS Lifecycle, Company-Scoped Referrals, Digital PDFBox Offers, Multi-round Scorecards, Bulk Email Templates, Talent Pool, Rejection Insights |
 | **Screening & Live Interviews** | `screening`, `assessment`, `interview`, `interviewroom` | Proctored Round 1 OA, Verified Skill Assessments, Slot Scheduler (`.ics`), WebRTC P2P Signaling (`hs-xxxx-xxxx` Room Codes) & Self-Hosted Code Runner |
-| **AI Intelligence** | `ai`, `match`, `resumescan`, `mockinterview`, `semantic`, `summary`, `job.jd`, `job.language` | Resilient Gemini Client, Hybrid Semantic Embeddings, ATS PDF Critic, Mock Interviewer, JD Writer, Bias Checker, Applicant Summarizer |
+| **AI Intelligence** | `ai`, `ai.resume`, `ai.coach`, `match`, `resumescan`, `mockinterview`, `semantic`, `summary`, `job.jd`, `job.language` | Resilient Gemini Client, Resume Profile Parser, Per-Job Cover Letter & Resume Tailoring, Virtual-Thread SSE Career Coach, Hybrid Semantic Embeddings, ATS PDF Critic, Mock Interviewer, JD Writer, Bias Checker, Applicant Summarizer |
 | **Real-Time, Comms & Integrations** | `notification`, `realtime`, `messaging`, `jobalert`, `media`, `webhook` | SSE Hub, Redis Pub/Sub Fan-out, Application Chat, Saved Job Alerts, Persistent Media Storage, HMAC-SHA256 Signed Outbound Webhooks |
 | **Governance & Analytics** | `admin`, `analytics`, `platform`, `compliance`, `github`, `publicapi` | Admin Ops, Recruiter Analytics, Live Feature Flags, Spam/Duplicate Guard, GDPR Data Export, GitHub Sync |
 
@@ -55,7 +55,7 @@ sequenceDiagram
 ## 4. AI Resilience, Zero-PII & Cost Governance
 
 Every Gemini call flows through `ResilientAiClient` and `MeteredAiClient`:
-1. **PII Redaction:** `PiiRedactor` strips emails, phone numbers, and personal identifiers from extracted PDF resumes before LLM prompts are built.
+1. **PII Redaction & Prompt-Injection Defense:** `PiiRedactor` strips emails, phone numbers, and personal identifiers from extracted PDF resumes before LLM prompts are built, and `UntrustedText.wrap(...)` isolates all user, resume, and JD text inside randomized boundaries.
 2. **Fault Tolerance:** Custom `AiCircuitBreaker` (5 failure threshold, 30s open window), `AiBulkhead` (max 4 concurrent calls, 2s acquire timeout), and `RetryPolicy` (exponential backoff).
 3. **Quota & Caching:** Per-user per-minute rate limits (`10 req/min`), daily token budgets (`50,000` user / `1,000,000` global), and `AiResultCache` (Caffeine 24h TTL) to eliminate redundant LLM calls.
 4. **Deterministic Fallbacks:** If Gemini is disabled or degraded, JD generation, applicant summaries, and semantic search fall back gracefully to structured templates or trigram/keyword ranking.
@@ -79,14 +79,19 @@ Every Gemini call flows through `ResilientAiClient` and `MeteredAiClient`:
 
 ---
 
-## 7. Strangler Fig Microservices Extraction Roadmap
+## 7. Real-Time AI Streaming & SQL Compensation Analytics (Track 2)
+
+- **SSE Token Streaming (`com.hiresphere.ai.coach`):** `CareerCoachStreamService` prepares the candidate profile + 10-turn sliding-window history inside a short `@Transactional` call, persists the `USER` message, and then spawns a **Java 21 Virtual Thread** (`Thread.startVirtualThread`) that consumes Gemini's `:streamGenerateContent?alt=sse` via `java.net.http.HttpClient` and forwards token chunks over Spring `SseEmitter` (`text/event-stream`). On completion, the full assistant reply is persisted to `career_coach_messages` (`V41`).
+- **Database-Native Percentile Analytics (`com.hiresphere.job.salary`):** `SalaryInsightsService` delegates annualization (`MONTH × 12`, `HOUR × 2000`, `YEAR × 1`) and exact `PERCENTILE_CONT(0.25 / 0.50 / 0.75)` aggregations directly to PostgreSQL via parameterized `JdbcTemplate` queries with zero N+1 overhead.
+- **Company-Scoped Referrals (`com.hiresphere.referral`):** Enforces recruiter company ownership via `jobRepository.findByIdAndCompanyId`, generates crypto-random `REF-XXXXXXXX` single-use codes, prevents self-referrals/self-claims, and batch-loads jobs and referrer profiles to avoid N+1 queries.
+
+---
+
+## 8. Strangler Fig Microservices Extraction Roadmap
 
 Because all domains are already package-isolated and event-coupled (`JobPublishedEvent`, `ApplicationSubmittedEvent`, `ApplicationStatusChangedEvent`, `InAppNotificationCreatedEvent`), the planned distributed evolution follows 3 clean phases:
 
 1. **Phase 1 — Observability & Automated Integration Testing:** Micrometer + Prometheus + Grafana dashboards in `docker-compose.yml` and Testcontainers (real Postgres 17 + Redis 7) integration suites.
 2. **Phase 2 — Async Event Bus (Apache Kafka):** Replace in-process Spring events with Kafka topics (`job.published`, `application.stage.changed`, `screening.submitted`, `offer.responded`) with idempotent consumers and Dead-Letter Topics (DLT).
 3. **Phase 3 — 3-Service Split behind Spring Cloud Gateway:**
-    - **`core-hiring-service`** — Auth, TOTP MFA, OAuth2, Jobs, Applications, Offers, Scorecards, Screening OA, Team RBAC.
-    - **`ai-intelligence-service`** — Resume ATS Scan, Resume Parser, Mock Interview, Interview Kit, Semantic Embeddings, JD Writer (scales independently on LLM I/O).
-    - **`notification-realtime-service`** — SSE Hub, Redis Pub/Sub, Outbound Webhooks, Email/PDF Dispatch, Job Alerts, Kafka Consumers.
-    - **Distributed Tracing:** OpenTelemetry + Zipkin/Jaeger propagating trace IDs across Gateway → Core → Kafka → AI.
+    - **`core-hiring-service`** — Auth, TOTP MFA, OAuth2, Jobs, Salary Analytics, Referrals, Applications, Offers, Scorecards, Screening OA

@@ -3,7 +3,7 @@
 | Field | Value |
 | :--- | :--- |
 | **Product** | HireSphere (AI-Powered Hiring, Screening & Live Interviewing Platform) |
-| **Status** | Phase 1 + Track 1 Complete (Modular Monolith · Flyway `V1`–`V40`) |
+| **Status** | Phase 1 + Track 1 + Track 2 Complete (Modular Monolith · Flyway `V1`–`V42`) |
 | **Target Users** | Tech Candidates, Startups & Hiring Teams, Platform Administrators |
 | **Architecture** | Spring Boot 4.1.2 (Java 21) · PostgreSQL 17 · Redis 7 · React 19 · TypeScript |
 
@@ -39,10 +39,12 @@ Technical hiring today is broken across two sides:
 
 | Capability | `CANDIDATE` | `OWNER` | `HIRING_MANAGER` | `INTERVIEWER` | `ADMIN` |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| Browse / Semantic Search / Apply / Job Alerts | Yes | Public Read | Public Read | Public Read | Public Read |
+| Browse / Semantic Search / Salary Insights / Apply / Job Alerts | Yes | Public Read | Public Read | Public Read | Public Read |
+| AI Resume Auto-Fill / Cover Letter Tailor / Streaming Career Coach | Yes | No | No | No | No |
 | AI Mock Interview / Resume Studio / Skill Badges | Yes | No | No | No | No |
+| Claim Official Referral Code (`REF-XXXXXXXX`) | Yes | No | No | No | No |
 | Opt-in TOTP 2FA & Recovery Backup Codes | Yes | Yes | Yes | Yes | Yes |
-| Edit Company Profile, Webhooks & Manage Hiring Team | No | Yes | No (`403`) | No (`403`) | Moderate |
+| Edit Company Profile, Webhooks, Referrals & Manage Hiring Team | No | Yes | No (`403`) | No (`403`) | Moderate |
 | Create / Publish / Close / Delete Jobs | No | Yes | Yes | No (`403`) | Moderate |
 | Move Pipeline Stages / Bulk Actions / Send Offers | No | Yes | Yes | No (`403`) | Read-Only |
 | View Candidates / AI Kit / Video Room / Scorecards | Own Only | Yes | Yes | Yes | Read-Only |
@@ -57,7 +59,7 @@ Technical hiring today is broken across two sides:
 - OAuth2 uses single-use Redis CSRF `state` tokens (5-min TTL) and server-side `POST /auth/oauth/exchange`; existing verified emails auto-link without duplicate accounts.
 - `ADMIN` registration is strictly blocked on public signup and OAuth flows.
 - Any user can opt in to **TOTP 2FA (RFC 6238)** via QR code (Google Authenticator / Authy), receiving 8 single-use recovery backup codes; login enforces a two-step Redis challenge token before issuing JWTs.
-- Sensitive endpoints (login, AI extraction, code execution) are protected by **Distributed Redis Sliding-Window Rate Limiting** returning `HTTP 429` with `Retry-After` headers.
+- Sensitive endpoints (login, AI extraction, code execution, write mutations) are protected by **Distributed Redis Sliding-Window Rate Limiting** returning `HTTP 429` with `Retry-After` headers.
 
 ### FR-2: Discovery, Hybrid Semantic Search & Saved Job Alerts
 - Public job board supports server-side pagination (`10/page`), work mode, salary bands, and Hybrid Semantic Search (65% Gemini cosine similarity + 35% keyword score, filtered at `>= 40%` relevance).
@@ -100,6 +102,27 @@ Technical hiring today is broken across two sides:
 - Company owners register external HTTPS webhook URLs and subscribe to hiring lifecycle events (`APPLICATION_SUBMITTED`, `APPLICATION_STAGE_CHANGED`, `INTERVIEW_SCHEDULED`, `OFFER_SENT`, `OFFER_ACCEPTED`, `OFFER_DECLINED`).
 - Every delivery is signed with `HMAC-SHA256` (`X-HireSphere-Signature: t=<epoch>,v1=<hex>`), guarded against SSRF targets, retried with exponential backoff (`1m → 5m → 15m`), and inspectable via live Delivery Logs, Test Ping, and 1-click manual retry.
 
+### FR-11: 1-Click AI Resume Parser & Idempotent Profile Auto-Fill
+- Candidates parse their uploaded PDF resume (`POST /candidates/me/ai/parse-resume`) into Basic Info, Skills, Experience, Education, and Projects with PII redaction before Gemini calls.
+- Nothing is saved until the candidate reviews checkboxes and clicks **Apply Selected to Profile**; normalized composite-key deduplication skips existing entries so re-applying after resume updates never creates duplicates.
+
+### FR-12: Per-Job AI Cover Letter & Resume Tailoring
+- Inside Step 2 (`Resume & note`) of the Apply Wizard, candidates choose a tone (`PROFESSIONAL`, `CONCISE`, `ENTHUSIASTIC`) and generate a grounded cover letter, tailored headline, matched vs. missing ATS keywords, and 3 copyable resume bullet rewrites.
+- Clicking **Insert Cover Letter** populates the application message box saved to `applications.cover_letter` and displayed cleanly to the recruiter.
+
+### FR-13: Real-Time SSE Streaming AI Career Coach
+- Profile-aware multi-turn career mentor (`/career-coach`) that loads the candidate's real skills, experience, education, and projects alongside a 10-turn sliding memory window persisted in PostgreSQL (`V41`).
+- Streams replies token-by-token over Server-Sent Events (`POST /candidates/me/ai/coach/messages/stream`) using Java 21 Virtual Threads and renders clean Markdown (headings, bold, bullets, inline code).
+
+### FR-14: Live Salary Insights & Market Compensation Explorer
+- Public explorer (`/salary-insights`) powered by PostgreSQL `PERCENTILE_CONT` computing `P25`, `Median (P50)`, `P75`, and `Min–Max` across published jobs with disclosed pay.
+- Filterable by Role keyword, City, Work Mode (`REMOTE` / `HYBRID` / `ONSITE`), and Experience band (`0–1`, `2–4`, `5+ yrs`), with breakdowns by Experience, Work Mode, Top Cities, Top-Paying Skills, and an interactive CTC benchmark input.
+
+### FR-15: Enterprise Company-Scoped Referral System
+- Recruiters generate single-use `REF-XXXXXXXX` referral invite links strictly for their own company's published roles (`V42`) with a recommendation note.
+- Candidates cannot forge referrals; they enter or open a received `REF-XXXXXXXX` link on `/referrals` to claim (`INVITED → CLAIMED`) and jump straight to applying.
+- Recruiters track all company referrals on `/recruiter/referrals` and mark successful hires as `HIRED`.
+
 ---
 
 ## 5. Edge Cases & Security Guardrails
@@ -114,6 +137,8 @@ Technical hiring today is broken across two sides:
 | Webhook URL targets `localhost`, `127.0.0.1`, or `169.254.*` | SSRF validator rejects endpoint registration with `400 Bad Request` |
 | Gemini API outage or quota exhaustion | Circuit breaker opens; deterministic template/trigram fallback keeps core hiring 100% functional |
 | Duplicate OAuth callback in React 19 StrictMode | `useRef` guard ensures one-time authorization code is exchanged exactly once |
+| Candidate attempts to create a referral or recruiter targets another company's job | `POST /api/v1/referrals` enforces `ROLE_RECRUITER`/`ROLE_ADMIN` + `findByIdAndCompanyId`; self-referrals, self-claims, and duplicate `(referrer, job, email)` rows are rejected |
+| Candidate re-runs AI Resume Auto-Fill after updating their PDF | Normalized composite-key deduplication skips existing experience, education, project, and skill entries while saving only new items |
 
 ---
 

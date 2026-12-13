@@ -25,7 +25,7 @@
 
 Modern hiring teams juggle 5–7 disconnected tools (job boards, spreadsheets, OA platforms, Zoom, DocuSign) while candidates get ghosted with zero feedback. **HireSphere** unifies the entire hiring funnel into a single **Modular Monolith** designed with strict domain isolation for future **Microservices** extraction:
 
-- **Zero-PII AI Pipeline:** Resume text is redacted before Gemini calls; protected by a custom Circuit Breaker, Bulkhead, Caffeine cache, and daily token budgets.
+- **Zero-PII AI Pipeline & Real-Time SSE Streaming:** Resume text is redacted before Gemini calls; protected by a custom Circuit Breaker, Bulkhead, Caffeine cache, daily token budgets, and Java 21 Virtual-Thread SSE token streaming for the AI Career Coach.
 - **Built-in Live Technical Interviews:** Peer-to-peer WebRTC video + screen share + shareable room codes (`hs-xxxx-xxxx`) + collaborative code pad with **self-hosted Java 21, Python 3, and browser Web Worker JS execution**.
 - **Defense-in-Depth Security & Integrations:** Distributed Redis sliding-window rate limiting (atomic Lua script), RFC 6238 TOTP 2FA/MFA (AES-256-GCM encrypted secrets + SHA-256 backup codes), stateless Google/GitHub OAuth2, company workspace RBAC (`OWNER`, `HIRING_MANAGER`, `INTERVIEWER`), Redis Pub/Sub SSE fan-out (`<100ms` UI sync), and HMAC-SHA256 signed outbound webhooks with async retries.
 
@@ -35,8 +35,8 @@ Modern hiring teams juggle 5–7 disconnected tools (job boards, spreadsheets, O
 
 | Portal | Capabilities |
 | :--- | :--- |
-| **Candidate** | Hybrid AI Semantic Job Search · Saved Job Alerts (Event-Driven) · ATS Resume Studio & PDF Critic · 5-Turn AI Mock Interview (Webcam + Voice-to-Text + Video Replay) · Timed Skill Badges · GitHub Repo Auto-Sync · In-App Digital Offer E-Sign · Rejection Skill-Gap Insights · TOTP 2FA & Backup Codes · GDPR JSON Export |
-| **Recruiter & Team** | Kanban/List ATS with Blind Screening · Inline PDF Resume Preview · AI JD Writer & Instant Bias Checker · Neutral AI Applicant Summary · Proctored Round 1 OA (Tab-Switch Tracking + Auto-Shortlist) · Slot Scheduler (`.ics`) · WebRTC Video (`hs-xxxx-xxxx` Room Codes) + Live Code Sandbox · Multi-Round Scorecards · Server-Side PDFBox Offer Letters · Bulk Email Templates · Talent Pool Invites · Multi-Role Workspace RBAC · Signed Outbound Webhooks & Delivery Logs |
+| **Candidate** | Hybrid AI Semantic Job Search · Saved Job Alerts (Event-Driven) · **1-Click AI Resume Parser Auto-Fill (Idempotent Deduplication)** · **Per-Job AI Cover Letter & Resume Tailoring** · **SSE Streaming AI Career Coach** · **Live Salary Insights (`P25`/`P50`/`P75` + CTC Benchmark)** · **Referral Code Claiming** · ATS Resume Studio & PDF Critic · 5-Turn AI Mock Interview (Webcam + Voice-to-Text + Video Replay) · Timed Skill Badges · GitHub Repo Auto-Sync · In-App Digital Offer E-Sign · Rejection Skill-Gap Insights · TOTP 2FA & Backup Codes · GDPR JSON Export |
+| **Recruiter & Team** | Kanban/List ATS with Blind Screening & Paginated Dashboard Triage · Inline PDF Resume Preview · AI JD Writer & Instant Bias Checker · Neutral AI Applicant Summary · Proctored Round 1 OA (Tab-Switch Tracking + Auto-Shortlist) · Slot Scheduler (`.ics`) · WebRTC Video (`hs-xxxx-xxxx` Room Codes) + Live Code Sandbox · Multi-Round Scorecards · Server-Side PDFBox Offer Letters · Bulk Email Templates · Talent Pool Invites · **Company-Scoped Referral Manager (`INVITED → CLAIMED → HIRED`)** · Multi-Role Workspace RBAC · Signed Outbound Webhooks & Delivery Logs |
 | **Admin Governance** | Company Verification · Live Feature Flags & Global Announcement Banner (Zero-Restart) · Automated Spam & Duplicate Job Guard · AI Health & Quota Telemetry · Redis Pub/Sub Monitor · Audit & Email Logs |
 
 ---
@@ -51,13 +51,13 @@ flowchart TB
 
     subgraph Backend["Spring Boot 4.1.2 Modular Monolith (Java 21)"]
         SEC["Spring Security (Stateless HS256 JWT · TOTP 2FA · OAuth2 · Redis Rate Limiter · WorkspaceRbacInterceptor)"]
-        CORE["Hiring Core (Jobs · ATS · Offers · Scorecards · OA · Bulk Ops · Talent Pool · Team · Outbound Webhooks)"]
-        AI["AI Engine (ResilientAiClient · Circuit Breaker · Bulkhead · Cache · PII Redactor)"]
+        CORE["Hiring Core (Jobs · ATS · Offers · Scorecards · OA · Bulk Ops · Talent Pool · Referrals · Salary Analytics · Webhooks)"]
+        AI["AI Engine (ResilientAiClient · Virtual-Thread SSE Coach · Resume Parser · Cover Letter Tailor · PII Redactor)"]
         RT["Real-Time & Sandbox (SSE Hub · WebRTC Signaling · Self-Hosted Java 21 & Python 3 Runner)"]
     end
 
     subgraph Infra["Infrastructure (Docker Compose)"]
-        PG[("PostgreSQL 17 (Flyway V1–V40)")]
+        PG[("PostgreSQL 17 (Flyway V1–V42)")]
         RD[("Redis 7 (Pub/Sub · Rate Limits · MFA/OAuth State)")]
         MP["Mailpit SMTP"]
         GM["Google Gemini API"]
@@ -82,7 +82,8 @@ flowchart TB
 4. **Centralized Company Workspace RBAC:** Enforced `INTERVIEWER` write blocks (`403 Forbidden`) in a single `WorkspaceRbacInterceptor` without bloating core services, paired with a role-aware sidebar and automatic email-matched team onboarding.
 5. **Real-Time Sync Across Mixed State Layers:** Combined Redis Pub/Sub SSE fan-out with TanStack Query invalidation and a `hiresphere:realtime-sync` event bridge for `<100ms` updates across open drawers and tables.
 6. **Atomic Distributed Rate Limiting & TOTP 2FA:** Built a single-script Redis ZSET sliding-window Lua limiter (preventing TOCTOU race conditions) and pure RFC 6238 TOTP 2FA with AES-256-GCM encrypted secrets, `last_used_step` replay defense, SHA-256 backup codes, and 5-minute Redis login challenge tokens.
-7. **Reliable Outbound Webhooks After Commit:** Dispatched HMAC-SHA256 signed webhook deliveries asynchronously via `@TransactionalEventListener(AFTER_COMMIT)` with SSRF protection and exponential backoff retries (1m → 5m → 15m), ensuring rolled-back transactions never fire ghost events and slow receivers never block core requests.
+7. **Reliable Outbound Webhooks After Commit:** Dispatched HMAC-SHA256 signed webhook deliveries asynchronously via `@TransactionalEventListener(AFTER_COMMIT)` with SSRF protection and exponential backoff retries (`1m → 5m → 15m`), ensuring rolled-back transactions never fire ghost events and slow receivers never block core requests.
+8. **Java 21 Virtual-Thread SSE AI Streaming & SQL Percentile Analytics:** Streamed Gemini `:streamGenerateContent?alt=sse` chunks over Spring `SseEmitter` on virtual threads with PostgreSQL sliding-window memory (`V41`), and computed live `P25`/`P50`/`P75` compensation percentiles directly in PostgreSQL via `PERCENTILE_CONT`.
 
 ---
 
@@ -111,6 +112,7 @@ npm install && npm run dev
 ## Engineering Roadmap
 
 - [x] **Phase 0 & 1:** Core Verified ATS, AI Career & Recruiter Co-Pilot, Proctored OA, WebRTC (`hs-xxxx-xxxx` Room Codes) + Self-Hosted Code Sandbox, PDFBox Digital Offers, Multi-Role Workspace RBAC, Admin Governance & GDPR Export (`V1`–`V38`)
-- [x] **Phase 2 (Security & Integrations — Track 1):** Distributed Redis Sliding-Window Rate Limiting (Atomic Lua), Pure RFC 6238 TOTP 2FA/MFA + Backup Codes (`V39`), and HMAC-SHA256 Signed Outbound Employer Webhooks with Async Retry & Delivery Logs (`V40`)
-- [ ] **Phase 3 (AI & Hiring Intelligence — Tracks 2–4):** Resume Parser Auto-Fill, Per-Job Resume Tailoring & Cover Letter Generator, AI Career Coach, Hybrid Skill Graph Recommendations, Post-Hire Onboarding, Career Page Builder & Interview Transcript AI Summary
-- [ ] **Phase 4 (Scale & Microservices — Track 5):** Prometheus + Grafana Observability, Testcontainers Integration Suite, Apache Kafka Event Bus & Strangler Fig Microservices Extraction (`core-hiring`, `ai-intelligence`, `notification-realtime`) behind Spring Cloud Gateway
+- [x] **Phase 2 (Track 1 — Security & Integrations):** Distributed Redis Sliding-Window Rate Limiting (Atomic Lua), Pure RFC 6238 TOTP 2FA/MFA + Backup Codes (`V39`), and HMAC-SHA256 Signed Outbound Employer Webhooks with Async Retry & Delivery Logs (`V40`)
+- [x] **Phase 3A (Track 2 — Candidate AI Suite & Market Intelligence):** 1-Click AI Resume Parser Auto-Fill (with Idempotent Deduplication), Per-Job Cover Letter & Resume Tailoring, SSE Streaming AI Career Coach (`V41`), PostgreSQL `PERCENTILE_CONT` Salary Insights Explorer, and Company-Scoped Referral System (`V42`)
+- [ ] **Phase 3B (Tracks 3 & 4 — Recruiter Brand & Assessment Depth):** Post-Hire Onboarding, Employer Career Page Builder & Company Reviews, Interview Transcript AI Summary, Outreach Sequences, Offer Acceptance Predictor, Reference Check Automation, Skill Graph & Anti-Cheat Telemetry
+- [ ] **Phase 4 (Track 5 — Scale & Microservices):** PWA, Multi-Tenant Hardening, Campus Module, Prometheus + Grafana Observability, Testcontainers Integration Suite, Apache Kafka Event Bus & Strangler Fig Microservices Extraction (`core-hiring`, `ai-intelligence`, `notification-realtime`) behind Spring Cloud Gateway

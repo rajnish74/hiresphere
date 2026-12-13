@@ -6,7 +6,7 @@ All REST endpoints are prefixed with `/api/v1` and return the standard envelope:
   "success": true,
   "message": "Human-readable status",
   "data": { },
-  "timestamp": "2026-12-11T12:00:00Z"
+  "timestamp": "2026-12-13T12:00:00Z"
 }
 ```
 Protected endpoints require `Authorization: Bearer <accessToken>` (HS256 JWT). Rate-limited endpoints return `HTTP 429 Too Many Requests` with `Retry-After` and `X-RateLimit-*` headers.
@@ -34,23 +34,29 @@ Protected endpoints require `Authorization: Bearer <accessToken>` (HS256 JWT). R
 
 ---
 
-## 2. Public Job Board & Hybrid Semantic Search
+## 2. Public Job Board, Hybrid Semantic Search & Salary Insights
 
 | Method | Endpoint | Access | Description |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/jobs` | Public | Paginated verified jobs with filters (skills, salary, work mode, sort) |
 | `GET` | `/jobs/{id}` | Public | Full job detail with company verification status |
 | `GET` | `/jobs/semantic-search` | Public | Hybrid vector (65% cosine) + keyword (35%) natural-language search |
+| `GET` | `/public/salary-insights` | Public | Real-time PostgreSQL `P25`/`P50`/`P75` compensation percentiles & breakdowns (`q`, `location`, `workMode`, `minExp`, `maxExp`) |
 | `GET` | `/public/platform-config` | Public | Active live feature flags & global announcement banner |
 | `GET` | `/public/media/**` | Public | Serve uploaded user avatars and company logos |
 
 ---
 
-## 3. Candidate Portal APIs (`ROLE_CANDIDATE`)
+## 3. Candidate Portal & AI Suite APIs (`ROLE_CANDIDATE`)
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `GET` / `PUT` | `/candidates/me` | Read or update candidate profile, skills, experience, education, projects |
+| `POST` | `/candidates/me/ai/parse-resume` | Parse uploaded PDF resume into structured profile sections (PII redacted, preview-only, rate-limited `AI`) |
+| `POST` | `/candidates/me/ai/tailor-application` | Generate per-job cover letter, tailored headline, matched/missing ATS keywords & 3 bullet rewrites (rate-limited `AI`) |
+| `GET` / `POST` / `DELETE` | `/candidates/me/ai/coach/messages` | Load, send (non-streaming), or clear persistent AI Career Coach chat history |
+| `POST` | `/candidates/me/ai/coach/messages/stream` | Stream AI Career Coach reply token-by-token via SSE (`text/event-stream`, rate-limited `AI`) |
+| `POST` | `/referrals/claim` | Claim a single-use `REF-XXXXXXXX` referral code (`INVITED → CLAIMED`) and return target job details |
 | `GET` / `POST` / `DELETE` | `/candidates/me/github` (`/sync`) | Sync or disconnect GitHub engineering profile |
 | `GET` / `POST` / `PATCH` / `DELETE` | `/candidate/job-alerts` (`/{id}/toggle`) | Manage saved job alerts (auto-triggered on job publish) |
 | `GET` / `POST` | `/candidates/me/applications` | Submit job application & view status timeline |
@@ -66,7 +72,7 @@ Protected endpoints require `Authorization: Bearer <accessToken>` (HS256 JWT). R
 
 ---
 
-## 4. Recruiter, Hiring Team & Webhooks APIs (`ROLE_RECRUITER`)
+## 4. Recruiter, Hiring Team, Referrals & Webhooks APIs (`ROLE_RECRUITER`)
 
 *Note: Mutating job, stage, offer, and bulk endpoints are restricted to `OWNER` and `HIRING_MANAGER` by `WorkspaceRbacInterceptor` (`INTERVIEWER` receives `403 Forbidden`).*
 
@@ -74,6 +80,7 @@ Protected endpoints require `Authorization: Bearer <accessToken>` (HS256 JWT). R
 | :--- | :--- | :--- |
 | `GET` / `POST` / `PUT` | `/recruiter/company` | View workspace company; Owner-only create/update |
 | `GET` / `POST` / `PATCH` / `DELETE` | `/recruiter/team` (`/invite`, `/accept-invite`, `/{id}/role`) | Multi-role hiring team management (`OWNER`, `HIRING_MANAGER`, `INTERVIEWER`) |
+| `GET` / `POST` / `PATCH` | `/referrals/company`, `/referrals`, `/referrals/{id}/hire` | Create company-scoped referral invites (`REF-XXXXXXXX`), list company referrals, and mark hires as `HIRED` |
 | `GET` / `POST` / `PATCH` / `DELETE` | `/recruiter/webhooks` (`/{id}/toggle`, `/{id}/test`, `/{id}/deliveries`, `/deliveries/{id}/retry`) | Manage HMAC-SHA256 signed outbound webhooks, send test `PING`, inspect delivery logs, and manually retry failed deliveries |
 | `GET` / `POST` / `PUT` / `DELETE` | `/recruiter/jobs` (`/{id}/publish`, `/{id}/close`) | Full job lifecycle management (emits `JobPublishedEvent`) |
 | `POST` | `/recruiter/ai/job-description` | AI Job Description Writer from structured brief |
