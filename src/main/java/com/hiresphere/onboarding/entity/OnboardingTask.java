@@ -40,6 +40,18 @@ public class OnboardingTask {
     @Column(name = "sort_order", nullable = false)
     private int sortOrder;
 
+    @Column(name = "requires_attachment", nullable = false)
+    private boolean requiresAttachment;
+
+    @Column(name = "attachment_storage_key", length = 255)
+    private String attachmentStorageKey;
+
+    @Column(name = "attachment_file_name", length = 255)
+    private String attachmentFileName;
+
+    @Column(name = "attachment_content_type", length = 100)
+    private String attachmentContentType;
+
     @Column(nullable = false)
     private boolean completed;
 
@@ -55,13 +67,15 @@ public class OnboardingTask {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
-    public OnboardingTask(Long planId,
-                          String title,
-                          String description,
-                          TaskCategory category,
-                          TaskOwner ownerType,
-                          LocalDate dueDate,
-                          int sortOrder) {
+    public OnboardingTask(Long planId, String title, String description,
+                          TaskCategory category, TaskOwner ownerType,
+                          LocalDate dueDate, int sortOrder) {
+        this(planId, title, description, category, ownerType, dueDate, sortOrder, false);
+    }
+
+    public OnboardingTask(Long planId, String title, String description,
+                          TaskCategory category, TaskOwner ownerType,
+                          LocalDate dueDate, int sortOrder, boolean requiresAttachment) {
         this.planId = planId;
         this.title = title;
         this.description = description;
@@ -69,10 +83,16 @@ public class OnboardingTask {
         this.ownerType = ownerType != null ? ownerType : TaskOwner.CANDIDATE;
         this.dueDate = dueDate;
         this.sortOrder = sortOrder;
+        this.requiresAttachment = requiresAttachment;
         this.completed = false;
         this.createdAt = Instant.now();
     }
 
+    public void attachFile(String storageKey, String fileName, String contentType) {
+        this.attachmentStorageKey = storageKey;
+        this.attachmentFileName = fileName;
+        this.attachmentContentType = contentType;
+    }
     public void setCompletion(boolean done, Long actorUserId, String note) {
         this.completed = done;
         if (done) {

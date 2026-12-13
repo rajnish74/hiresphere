@@ -13,6 +13,7 @@ public record AddTaskRequest(
         @Size(max = 1000) String description,
         @NotNull TaskCategory category,
         @NotNull TaskOwner ownerType,
-        LocalDate dueDate
+        LocalDate dueDate,
+        Boolean requiresAttachment
 ) {
 }
