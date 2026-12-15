@@ -65,4 +65,8 @@ public interface JobApplicationRepository
     List<Instant> findCreatedAtSince(@Param("since") Instant since);
 
     List<JobApplication> findByCompanyIdAndStatusOrderByUpdatedAtDesc(Long companyId, ApplicationStatus status);
+
+    boolean existsByCompanyIdAndCandidateUserId(Long companyId, Long candidateUserId);
+
+    boolean existsByCompanyIdAndCandidateUserIdAndStatus(Long companyId, Long candidateUserId, ApplicationStatus status);
 }
