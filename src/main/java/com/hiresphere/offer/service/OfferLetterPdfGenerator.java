@@ -1,5 +1,7 @@
-package com.hiresphere.offer;
+package com.hiresphere.offer.service;
 
+import com.hiresphere.offer.entity.JobOffer;
+import com.hiresphere.offer.entity.OfferStatus;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;

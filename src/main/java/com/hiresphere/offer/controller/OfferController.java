@@ -1,6 +1,8 @@
-package com.hiresphere.offer;
+package com.hiresphere.offer.controller;
 
 import com.hiresphere.common.dto.ApiResponse;
+import com.hiresphere.offer.dto.OfferDtos;
+import com.hiresphere.offer.service.OfferService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;

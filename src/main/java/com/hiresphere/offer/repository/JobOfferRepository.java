@@ -1,5 +1,6 @@
-package com.hiresphere.offer;
+package com.hiresphere.offer.repository;
 
+import com.hiresphere.offer.entity.JobOffer;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.Optional;

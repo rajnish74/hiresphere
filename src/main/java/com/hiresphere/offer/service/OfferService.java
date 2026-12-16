@@ -1,4 +1,4 @@
-package com.hiresphere.offer;
+package com.hiresphere.offer.service;
 
 import com.hiresphere.application.entity.ApplicationStatus;
 import com.hiresphere.application.entity.JobApplication;
@@ -9,6 +9,10 @@ import com.hiresphere.common.exception.BadRequestException;
 import com.hiresphere.notification.entity.NotificationTarget;
 import com.hiresphere.notification.entity.NotificationType;
 import com.hiresphere.notification.service.InAppNotificationService;
+import com.hiresphere.offer.dto.OfferDtos;
+import com.hiresphere.offer.entity.JobOffer;
+import com.hiresphere.offer.entity.OfferStatus;
+import com.hiresphere.offer.repository.JobOfferRepository;
 import com.hiresphere.recruiter.entity.Company;
 import com.hiresphere.recruiter.repository.CompanyRepository;
 import com.hiresphere.user.repository.UserRepository;

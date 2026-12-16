@@ -1,4 +1,4 @@
-package com.hiresphere.offer;
+package com.hiresphere.offer.entity;
 
 import jakarta.persistence.*;
 import lombok.Getter;

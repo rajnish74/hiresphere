@@ -1,6 +1,7 @@
-package com.hiresphere.offer;
+package com.hiresphere.offer.service;
 
 import com.hiresphere.config.EmailProperties;
+import com.hiresphere.offer.entity.JobOffer;
 import jakarta.mail.internet.MimeMessage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
