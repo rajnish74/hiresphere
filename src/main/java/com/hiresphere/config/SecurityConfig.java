@@ -82,6 +82,7 @@ public class SecurityConfig {
 
                         // Public APIs
                         .requestMatchers(HttpMethod.GET, "/api/v1/public/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/public/references/*").permitAll()
 
                         // All remaining endpoints require authentication
                         .anyRequest().authenticated()
