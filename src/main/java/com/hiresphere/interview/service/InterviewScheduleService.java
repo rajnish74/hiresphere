@@ -171,6 +171,18 @@ public class InterviewScheduleService {
             return InterviewResponse.from(interview);
         }
 
+        if ("COMPLETED".equals(interview.getStatus().name())) {
+            throw new BadRequestException("Completed interviews cannot be cancelled.");
+        }
+
+        boolean alreadyEnded = interview.getStatus() == InterviewStatus.CONFIRMED
+                && interview.getSlots().stream()
+                .anyMatch(s -> s.isSelected() && s.getEndsAt() != null
+                        && s.getEndsAt().isBefore(Instant.now()));
+        if (alreadyEnded) {
+            throw new BadRequestException("This interview session has already ended and cannot be cancelled.");
+        }
+
         interview.setStatus(InterviewStatus.CANCELLED);
         roomHub.closeRoom(interviewId);
         streamHub.nudge(interview.getCandidateUserId());
