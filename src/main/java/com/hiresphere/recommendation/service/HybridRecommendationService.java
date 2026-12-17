@@ -59,7 +59,7 @@ public class HybridRecommendationService {
     @Transactional(readOnly = true)
     public RecommendationFeedResponse recommendForCandidate(Long candidateUserId, boolean forceRefresh) {
         long startNs = System.nanoTime();
-        String cacheKey = "hiresphere:rec:v1:user:" + candidateUserId;
+        String cacheKey = "hiresphere:rec:v2:user:" + candidateUserId;
         StringRedisTemplate redis = redisProvider.getIfAvailable();
 
         if (!forceRefresh && redis != null) {
@@ -88,34 +88,35 @@ public class HybridRecommendationService {
         Set<Long> savedJobIds = new HashSet<>(jdbcTemplate.queryForList(
                 "SELECT job_id FROM saved_jobs WHERE candidate_user_id = ?", Long.class, candidateUserId));
 
-        // Gather skills from saved jobs as a behavioral interest signal
-        Set<String> savedInterestSkills = new HashSet<>();
         List<Job> publishedJobs = jobRepo.findAll().stream()
                 .filter(j -> j.getStatus() == JobStatus.PUBLISHED && !j.isDeleted() && !j.isHidden())
                 .toList();
 
+        Set<String> savedInterestSkills = new HashSet<>();
         for (Job j : publishedJobs) {
             if (savedJobIds.contains(j.getId())) {
                 j.getSkills().forEach(s -> savedInterestSkills.add(s.getName().toLowerCase(Locale.ROOT)));
             }
         }
 
+        // Prefer unapplied jobs; if candidate already applied to all open jobs, still show top matches
+        List<Job> pool = publishedJobs.stream()
+                .filter(j -> !appliedJobIds.contains(j.getId()))
+                .toList();
+        if (pool.isEmpty()) {
+            pool = publishedJobs;
+        }
+
         Map<Long, String> companyNames = loadCompanyNames();
         List<RecommendedJobDto> scored = new ArrayList<>();
-        int evaluated = 0;
 
-        for (Job job : publishedJobs) {
-            if (appliedJobIds.contains(job.getId())) {
-                continue;
-            }
-            evaluated++;
+        for (Job job : pool) {
             List<String> jobSkills = job.getSkills().stream().map(Skill::getName).toList();
             GraphSkillMatchResponse graph = candidateSkills.isEmpty() || jobSkills.isEmpty()
                     ? new GraphSkillMatchResponse(0, 50, 0, 0, 0, jobSkills.size(), List.of(), List.of())
                     : skillGraphService.analyzeMatch(candidateSkills, jobSkills);
 
             int skillPart = (int) Math.round(graph.graphScore() * 0.50);
-
             int modePart = job.getWorkMode() == WorkMode.REMOTE ? 25
                     : (job.getWorkMode() == WorkMode.HYBRID ? 20 : 15);
 
@@ -131,6 +132,9 @@ public class HybridRecommendationService {
             int hybridScore = Math.min(100, skillPart + modePart + behaviorPart + freshnessPart);
 
             List<String> reasons = new ArrayList<>();
+            if (appliedJobIds.contains(job.getId())) {
+                reasons.add("Already applied");
+            }
             if (graph.scoreLift() > 0) {
                 reasons.add("+" + graph.scoreLift() + "% transferable skill lift");
             } else if (graph.graphScore() >= 70) {
@@ -170,7 +174,7 @@ public class HybridRecommendationService {
                 .toList();
 
         long elapsedMs = Math.max(1, (System.nanoTime() - startNs) / 1_000_000);
-        RecommendationFeedResponse response = new RecommendationFeedResponse("COMPUTED", elapsedMs, evaluated, top);
+        RecommendationFeedResponse response = new RecommendationFeedResponse("COMPUTED", elapsedMs, pool.size(), top);
 
         if (redis != null) {
             try {
