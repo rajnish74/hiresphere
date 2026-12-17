@@ -1,6 +1,7 @@
 package com.hiresphere.subscription.service;
 
 import com.hiresphere.common.exception.BadRequestException;
+import com.hiresphere.events.HiringEventPublisher;
 import com.hiresphere.recruiter.service.CompanyService;
 import com.hiresphere.subscription.dto.*;
 import com.hiresphere.subscription.entity.CompanySubscription;
@@ -29,6 +30,7 @@ public class SubscriptionService {
     private final CompanyService companyService;
     private final TenantGuard tenantGuard;
     private final JdbcTemplate jdbcTemplate;
+    private final HiringEventPublisher eventPublisher;
 
     @Transactional
     public SubscriptionOverviewDto getOverview(Long recruiterUserId) {
@@ -90,6 +92,14 @@ public class SubscriptionService {
         event.setActorUserId(recruiterUserId);
         event.setCreatedAt(now);
         eventRepo.save(event);
+
+        eventPublisher.publish(
+                "SUBSCRIPTION_PLAN_CHANGED",
+                company.id(),
+                recruiterUserId,
+                saved.getId(),
+                "Plan switched: " + previousPlan + " -> " + targetPlan.name() + " (" + cycle + ")"
+        );
 
         return toOverview(company.id(), company.name(), saved);
     }
