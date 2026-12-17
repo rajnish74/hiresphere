@@ -7,12 +7,20 @@ import com.hiresphere.notification.repository.EmailLogRepository;
 import jakarta.mail.internet.MimeMessage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 import org.thymeleaf.TemplateEngine;
 import org.thymeleaf.context.Context;
+import tools.jackson.databind.json.JsonMapper;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -25,6 +33,14 @@ public class EmailService {
     private final TemplateEngine templateEngine;
     private final EmailProperties props;
     private final EmailLogRepository logRepository;
+    private final JsonMapper jsonMapper;
+
+    @Value("${BREVO_API_KEY:}")
+    private String brevoApiKey;
+
+    private final HttpClient httpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(10))
+            .build();
 
     public void send(String to, String subject, String template, Map<String, Object> model) {
         if (!props.enabled()) {
@@ -47,7 +63,11 @@ public class EmailService {
         while (attempts < props.maxAttempts()) {
             attempts++;
             try {
-                deliver(to, cleanSubject, html);
+                if (brevoApiKey != null && !brevoApiKey.isBlank()) {
+                    deliverViaBrevo(to, cleanSubject, html);
+                } else {
+                    deliverViaSmtp(to, cleanSubject, html);
+                }
                 record(to, cleanSubject, template, EmailStatus.SENT, attempts, null);
                 return;
             } catch (Exception e) {
@@ -68,7 +88,7 @@ public class EmailService {
         return templateEngine.process("email/" + template, context);
     }
 
-    private void deliver(String to, String subject, String html) throws Exception {
+    private void deliverViaSmtp(String to, String subject, String html) throws Exception {
         MimeMessage message = mailSender.createMimeMessage();
         MimeMessageHelper helper = new MimeMessageHelper(message, "UTF-8");
         helper.setFrom(props.from());
@@ -78,10 +98,30 @@ public class EmailService {
         mailSender.send(message);
     }
 
-    private boolean pause(long millis) {
-        if (millis <= 0) {
-            return true;
+    private void deliverViaBrevo(String to, String subject, String html) throws Exception {
+        Map<String, Object> body = Map.of(
+                "sender", Map.of("name", "HireSphere", "email", props.from()),
+                "to", List.of(Map.of("email", to)),
+                "subject", subject,
+                "htmlContent", html
+        );
+        String json = jsonMapper.writeValueAsString(body);
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create("https://api.brevo.com/v3/smtp/email"))
+                .timeout(Duration.ofSeconds(15))
+                .header("accept", "application/json")
+                .header("content-type", "application/json")
+                .header("api-key", brevoApiKey.trim())
+                .POST(HttpRequest.BodyPublishers.ofString(json))
+                .build();
+        HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
+            throw new IllegalStateException("Brevo HTTP " + resp.statusCode() + ": " + resp.body());
         }
+    }
+
+    private boolean pause(long millis) {
+        if (millis <= 0) return true;
         try {
             Thread.sleep(millis);
             return true;
