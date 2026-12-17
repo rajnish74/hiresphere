@@ -33,7 +33,6 @@ public class EmailService {
     private final TemplateEngine templateEngine;
     private final EmailProperties props;
     private final EmailLogRepository logRepository;
-    private final JsonMapper jsonMapper;
 
     @Value("${BREVO_API_KEY:}")
     private String brevoApiKey;
@@ -105,7 +104,7 @@ public class EmailService {
                 "subject", subject,
                 "htmlContent", html
         );
-        String json = jsonMapper.writeValueAsString(body);
+        String json = JsonMapper.builder().build().writeValueAsString(body);
         HttpRequest req = HttpRequest.newBuilder()
                 .uri(URI.create("https://api.brevo.com/v3/smtp/email"))
                 .timeout(Duration.ofSeconds(15))
