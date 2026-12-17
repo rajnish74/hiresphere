@@ -31,10 +31,10 @@ public class HireSphereMetrics {
         Gauge.builder("hiresphere_jobs_published", publishedJobs, AtomicInteger::get)
                 .description("Currently published active jobs")
                 .register(registry);
-        Gauge.builder("hiresphere_applications_total", totalApplications, AtomicInteger::get)
+        Gauge.builder("hiresphere_applications_count", totalApplications, AtomicInteger::get)
                 .description("Total job applications submitted")
                 .register(registry);
-        Gauge.builder("hiresphere_users_total", totalUsers, AtomicInteger::get)
+        Gauge.builder("hiresphere_users_count", totalUsers, AtomicInteger::get)
                 .description("Total registered users")
                 .register(registry);
         Gauge.builder("hiresphere_companies_verified", verifiedCompanies, AtomicInteger::get)
@@ -58,7 +58,7 @@ public class HireSphereMetrics {
         publishedJobs.set(safeCount("SELECT COUNT(*) FROM jobs WHERE status = 'PUBLISHED' AND deleted = FALSE"));
         totalApplications.set(safeCount("SELECT COUNT(*) FROM applications"));
         totalUsers.set(safeCount("SELECT COUNT(*) FROM users"));
-        verifiedCompanies.set(safeCount("SELECT COUNT(*) FROM companies WHERE verification_status = 'VERIFIED' AND deleted = FALSE"));
+        verifiedCompanies.set(safeCount("SELECT COUNT(*) FROM companies WHERE verification_status = 'APPROVED' AND deleted = FALSE"));
     }
 
     public void recordRecommendationCache(boolean hit) {

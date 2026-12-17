@@ -4,8 +4,9 @@
   "title": "HireSphere — Live Production Observability",
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "5s",
+  "time": { "from": "now-15m", "to": "now" },
   "panels": [
     {
       "id": 1,
@@ -21,7 +22,7 @@
       "title": "Total Applications",
       "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [{ "expr": "hiresphere_applications_total", "refId": "A" }]
+      "targets": [{ "expr": "hiresphere_applications_count", "refId": "A" }]
     },
     {
       "id": 3,
@@ -29,7 +30,7 @@
       "title": "Total Users",
       "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [{ "expr": "hiresphere_users_total", "refId": "A" }]
+      "targets": [{ "expr": "hiresphere_users_count", "refId": "A" }]
     },
     {
       "id": 4,
