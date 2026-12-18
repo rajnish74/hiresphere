@@ -33,6 +33,9 @@ public class MediaAsset {
     @Column(name = "content_type", nullable = false, length = 60)
     private String contentType;
 
+    @Column(name = "data", columnDefinition = "bytea")
+    private byte[] data;
+
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 }
