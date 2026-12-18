@@ -35,7 +35,7 @@ public class TenantSecurityService {
                 code,
                 companyId,
                 summary.name(),
-                "VERIFIED".equalsIgnoreCase(summary.status() == null ? "" : summary.status().name()),
+                "APPROVED".equalsIgnoreCase(summary.status() == null ? "" : summary.status().name()),
                 "STRICT_TENANT_SCOPED",
                 true,
                 true,
