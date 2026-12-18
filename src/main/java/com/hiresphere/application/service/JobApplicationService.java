@@ -32,9 +32,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.io.Resource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,12 +43,11 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.*;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 public class JobApplicationService {
-
-
 
     private static final Set<ApplicationStatus> RECRUITER_ALLOWED = EnumSet.of(
             ApplicationStatus.SHORTLISTED, ApplicationStatus.INTERVIEW, ApplicationStatus.OFFER,
@@ -72,7 +69,7 @@ public class JobApplicationService {
 
     @Transactional
     public ApplicationDetailResponse apply(Long userId, Long jobId, ApplyRequest req) {
-        JobRef job = jobQueryService.getPublicJob(jobId);   // draft/closed/expired/suspended = 404
+        JobRef job = jobQueryService.getPublicJob(jobId);
 
         if (applicationRepository.existsByJobIdAndCandidateUserId(jobId, userId)) {
             throw new DuplicateResourceException("You have already applied to this job");
@@ -159,19 +156,30 @@ public class JobApplicationService {
     public PageResponse<RecruiterApplicationSummary> listForJob(Long recruiterId, Long jobId,
                                                                 ApplicationStatus status, int page, int size) {
         CompanySummary company = companyService.getOwnCompanySummary(recruiterId);
-        jobQueryService.getCompanyJob(company.id(), jobId);   // apni company ki job nahi to 404
+        jobQueryService.getCompanyJob(company.id(), jobId);
 
         Pageable pageable = PageUtil.newestFirst(page, size);
         Page<JobApplication> result = (status == null)
                 ? applicationRepository.findByJobId(jobId, pageable)
                 : applicationRepository.findByJobIdAndStatus(jobId, status, pageable);
-        return PageResponse.of(result, RecruiterApplicationSummary::from);
+
+        Set<Long> candidateIds = result.getContent().stream()
+                .map(JobApplication::getCandidateUserId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, String> emails = candidateIds.isEmpty()
+                ? Map.of()
+                : Objects.requireNonNullElse(userService.getEmails(candidateIds), Map.of());
+
+        return PageResponse.of(result, app ->
+                RecruiterApplicationSummary.from(app, emails.get(app.getCandidateUserId())));
     }
 
     @Transactional(readOnly = true)
     public RecruiterApplicationResponse getForRecruiter(Long recruiterId, Long applicationId) {
         CompanySummary company = companyService.getOwnCompanySummary(recruiterId);
-        return RecruiterApplicationResponse.from(findOwnedByCompany(company.id(), applicationId));
+        JobApplication application = findOwnedByCompany(company.id(), applicationId);
+        return RecruiterApplicationResponse.from(application, resolveApplicantEmail(application.getCandidateUserId()));
     }
 
     @Transactional
@@ -206,7 +214,7 @@ public class JobApplicationService {
         if (fillsLastOpening) {
             eventPublisher.publishEvent(new JobFilledEvent(job.id()));
         }
-        return RecruiterApplicationResponse.from(application);
+        return RecruiterApplicationResponse.from(application, resolveApplicantEmail(application.getCandidateUserId()));
     }
 
     @Transactional(readOnly = true)
@@ -216,7 +224,6 @@ public class JobApplicationService {
         return new ResumeDownload(storage.load(application.getResumeStorageKey()),
                 application.getResumeOriginalName());
     }
-
 
     @Transactional(readOnly = true)
     public Map<ApplicationStatus, Long> statusCounts(Long recruiterId, Long jobId) {
@@ -230,7 +237,6 @@ public class JobApplicationService {
         applicationRepository.countByStatus(jobId).forEach(row -> counts.put(row.status(), row.total()));
         return counts;
     }
-
 
     @Transactional(readOnly = true)
     public Map<ApplicationStatus, Long> platformStatusCounts() {
@@ -262,6 +268,14 @@ public class JobApplicationService {
     }
 
     // =====================  helpers  =====================
+
+    private String resolveApplicantEmail(Long candidateUserId) {
+        if (candidateUserId == null) {
+            return null;
+        }
+        Map<Long, String> emails = userService.getEmails(Set.of(candidateUserId));
+        return emails == null ? null : emails.get(candidateUserId);
+    }
 
     private JobApplication findOwnedByCandidate(Long userId, Long applicationId) {
         return applicationRepository.findByIdAndCandidateUserId(applicationId, userId)
