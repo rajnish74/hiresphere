@@ -18,11 +18,11 @@ public class RedisSlidingWindowLimiter {
 
     private static final String SLIDING_WINDOW_LUA = """
             local key = KEYS[1]
-            local limit = tonumber(ARGV[1])
-            local window = tonumber(ARGV[2])
+            local now = tonumber(ARGV[1])
+            local windowMs = tonumber(ARGV[2])
             local limit = tonumber(ARGV[3])
             local member = ARGV[4]
-            
+
             redis.call('ZREMRANGEBYSCORE', key, 0, now - windowMs)
             local count = redis.call('ZCARD', key)
             if count < limit then
@@ -31,7 +31,7 @@ public class RedisSlidingWindowLimiter {
                 return {1, limit - count - 1, 0}
             else
                 local oldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')
-                local retryAfter = windowMs
+                local retryMs = windowMs
                 if oldest[2] then
                     retryMs = math.max(1000, windowMs - (now - tonumber(oldest[2])))
                 end
@@ -47,14 +47,14 @@ public class RedisSlidingWindowLimiter {
         this.script = new DefaultRedisScript<>(SLIDING_WINDOW_LUA, List.class);
     }
 
-    public Decision check(String key, RateLimitPolicy policy){
+    public Decision check(String key, RateLimitPolicy policy) {
         StringRedisTemplate redis = redisProvider.getIfAvailable();
         if (redis == null) {
             return new Decision(true, policy.getMaxRequests(), policy.getMaxRequests(), 0);
         }
         long nowMs = System.currentTimeMillis();
         long windowMs = policy.getWindowSeconds() * 1000L;
-        String uniqueNumber = nowMs + "-" + UUID.randomUUID();
+        String uniqueMember = nowMs + "-" + UUID.randomUUID();
 
         try {
             @SuppressWarnings("unchecked")
@@ -64,7 +64,7 @@ public class RedisSlidingWindowLimiter {
                     String.valueOf(nowMs),
                     String.valueOf(windowMs),
                     String.valueOf(policy.getMaxRequests()),
-                    uniqueNumber
+                    uniqueMember
             );
             if (res == null || res.size() < 3) {
                 return new Decision(true, policy.getMaxRequests(), policy.getMaxRequests(), 0);
@@ -72,9 +72,9 @@ public class RedisSlidingWindowLimiter {
             boolean allowed = res.get(0) == 1L;
             long remaining = Math.max(0L, res.get(1));
             long retryAfter = Math.max(0L, res.get(2));
-            return new Decision(true, policy.getMaxRequests(), remaining, retryAfter);
+            return new Decision(allowed, policy.getMaxRequests(), remaining, retryAfter);
         } catch (Exception e) {
-            log.error("redis rate limiter unavailable (fail-open  for key {}): {}", key, e.getMessage());
+            log.error("Redis rate limiter unavailable (fail-open for key {}): {}", key, e.getMessage());
             return new Decision(true, policy.getMaxRequests(), policy.getMaxRequests(), 0);
         }
     }

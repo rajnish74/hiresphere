@@ -5,12 +5,14 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
-import org.springframework.messaging.handler.HandlerMethod;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Component;
+import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerInterceptor;
+
+import java.util.Locale;
 
 @Component
 @RequiredArgsConstructor
@@ -19,20 +21,21 @@ public class RateLimitInterceptor implements HandlerInterceptor {
     private final RedisSlidingWindowLimiter limiter;
 
     @Override
-    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
-        if(!(handler instanceof HandlerMethod method)) {
+    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+        if (!(handler instanceof HandlerMethod method)) {
             return true;
         }
         RateLimit annotation = method.getMethodAnnotation(RateLimit.class);
-        if(annotation == null) {
+        if (annotation == null) {
             annotation = method.getBeanType().getAnnotation(RateLimit.class);
         }
         if (annotation == null) {
             return true;
         }
+
         RateLimitPolicy policy = annotation.value();
         String identity = resolveIdentity(request, policy);
-        String redisKey = "rl" + policy.name().toLowerCase() + ":" + identity;
+        String redisKey = "rl:" + policy.name().toLowerCase(Locale.ROOT) + ":" + identity;
         RedisSlidingWindowLimiter.Decision decision = limiter.check(redisKey, policy);
 
         response.setHeader("X-RateLimit-Limit", String.valueOf(decision.limit()));
@@ -49,7 +52,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
     }
 
     private String resolveIdentity(HttpServletRequest request, RateLimitPolicy policy) {
-        if (policy.getKeyScope() == RateLimitPolicy.KeyScope.IP){
+        if (policy.getKeyScope() == RateLimitPolicy.KeyScope.USER) {
             Authentication auth = SecurityContextHolder.getContext().getAuthentication();
             if (auth != null && auth.getPrincipal() instanceof Jwt jwt && jwt.getSubject() != null) {
                 return "user:" + jwt.getSubject();
@@ -60,7 +63,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
 
     private String extractClientIp(HttpServletRequest request) {
         String forwarded = request.getHeader("X-Forwarded-For");
-        if(forwarded != null && !forwarded.isBlank()) {
+        if (forwarded != null && !forwarded.isBlank()) {
             return forwarded.split(",")[0].trim();
         }
         return request.getRemoteAddr();

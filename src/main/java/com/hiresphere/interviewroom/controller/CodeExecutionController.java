@@ -1,4 +1,4 @@
-package com.hiresphere.interviewroom;
+package com.hiresphere.interviewroom.controller;
 
 import com.hiresphere.common.dto.ApiResponse;
 import com.hiresphere.common.exception.BadRequestException;
@@ -18,7 +18,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 @RestController
@@ -28,6 +32,19 @@ public class CodeExecutionController {
 
     private static final long TIMEOUT_SECONDS = 5;
     private static final int MAX_OUTPUT_BYTES = 16 * 1024;
+    private static final String SAFE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
+    private static final List<Pattern> BLOCKED_PATTERNS = List.of(
+            Pattern.compile("\\bProcessBuilder\\b"),
+            Pattern.compile("\\bRuntime\\.getRuntime\\b"),
+            Pattern.compile("\\bSystem\\.getenv\\b"),
+            Pattern.compile("\\bjava\\.net\\."),
+            Pattern.compile("/proc/"),
+            Pattern.compile("/etc/"),
+            Pattern.compile("\\bsubprocess\\b"),
+            Pattern.compile("\\bos\\.(system|popen|exec|spawn|environ|getenv)\\b"),
+            Pattern.compile("\\b(socket|urllib|http\\.client|ctypes|shutil)\\b")
+    );
 
     public record ExecuteCodeRequest(
             @NotBlank String language,
@@ -46,7 +63,9 @@ public class CodeExecutionController {
     @PostMapping("/execute-code")
     @RateLimit(RateLimitPolicy.CODE_EXEC)
     public ApiResponse<ExecuteCodeResponse> execute(@Valid @RequestBody ExecuteCodeRequest req) {
-        String lang = req.language().trim().toLowerCase();
+        String lang = req.language().trim().toLowerCase(Locale.ROOT);
+        validateCodeSafety(req.code());
+
         long start = System.currentTimeMillis();
         Path workDir = null;
 
@@ -56,7 +75,7 @@ public class CodeExecutionController {
             if ("python".equals(lang) || "py".equals(lang)) {
                 Path file = workDir.resolve("main.py");
                 Files.writeString(file, req.code(), StandardCharsets.UTF_8);
-                ProcResult res = runProcess(workDir, List.of("python3", "main.py"), req.stdin());
+                ProcResult res = runProcess(workDir, List.of("python3", "-I", "main.py"), req.stdin());
                 long elapsed = System.currentTimeMillis() - start;
                 return ApiResponse.ok("Executed",
                         new ExecuteCodeResponse("python", res.stdout(), res.stderr(), res.exitCode(), elapsed));
@@ -73,7 +92,13 @@ public class CodeExecutionController {
                             new ExecuteCodeResponse("java", compile.stdout(), compile.stderr(), compile.exitCode(), elapsed));
                 }
 
-                ProcResult run = runProcess(workDir, List.of("java", "-Xmx128m", "Main"), req.stdin());
+                ProcResult run = runProcess(workDir, List.of(
+                        "java",
+                        "-Xmx64m",
+                        "-XX:+UseSerialGC",
+                        "-Djava.io.tmpdir=" + workDir.toAbsolutePath(),
+                        "Main"
+                ), req.stdin());
                 long elapsed = System.currentTimeMillis() - start;
                 return ApiResponse.ok("Executed",
                         new ExecuteCodeResponse("java", run.stdout(), run.stderr(), run.exitCode(), elapsed));
@@ -91,13 +116,33 @@ public class CodeExecutionController {
         }
     }
 
+    static void validateCodeSafety(String code) {
+        for (Pattern pattern : BLOCKED_PATTERNS) {
+            if (pattern.matcher(code).find()) {
+                throw new BadRequestException("Code uses restricted system, environment, or network APIs.");
+            }
+        }
+    }
+
     private record ProcResult(String stdout, String stderr, int exitCode) {}
 
     private ProcResult runProcess(Path workDir, List<String> cmd, String stdin)
             throws IOException, InterruptedException {
         ProcessBuilder pb = new ProcessBuilder(cmd);
         pb.directory(workDir.toFile());
+
+        // Strip ALL inherited container environment variables (JWT_SECRET, DB passwords, API keys)
+        Map<String, String> env = pb.environment();
+        env.clear();
+        env.put("PATH", SAFE_PATH);
+        env.put("HOME", workDir.toAbsolutePath().toString());
+        env.put("TMPDIR", workDir.toAbsolutePath().toString());
+        env.put("LANG", "C.UTF-8");
+
         Process proc = pb.start();
+
+        CompletableFuture<String> stdoutFuture = CompletableFuture.supplyAsync(() -> readCappedQuietly(proc.getInputStream()));
+        CompletableFuture<String> stderrFuture = CompletableFuture.supplyAsync(() -> readCappedQuietly(proc.getErrorStream()));
 
         if (stdin != null && !stdin.isEmpty()) {
             try (var os = proc.getOutputStream()) {
@@ -114,26 +159,30 @@ public class CodeExecutionController {
             return new ProcResult("", "Execution timed out after " + TIMEOUT_SECONDS + " seconds.", 124);
         }
 
-        String stdout = readCapped(proc.getInputStream());
-        String stderr = readCapped(proc.getErrorStream());
+        String stdout = stdoutFuture.join();
+        String stderr = stderrFuture.join();
         return new ProcResult(stdout, stderr, proc.exitValue());
     }
 
-    private String readCapped(InputStream in) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buf = new byte[1024];
-        int total = 0;
-        int n;
-        while ((n = in.read(buf)) != -1) {
-            int remaining = MAX_OUTPUT_BYTES - total;
-            if (remaining <= 0) {
-                out.write("\n... [output truncated]".getBytes(StandardCharsets.UTF_8));
-                break;
+    private String readCappedQuietly(InputStream in) {
+        try (in) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[1024];
+            int total = 0;
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                int remaining = MAX_OUTPUT_BYTES - total;
+                if (remaining <= 0) {
+                    out.write("\n... [output truncated]".getBytes(StandardCharsets.UTF_8));
+                    break;
+                }
+                out.write(buf, 0, Math.min(n, remaining));
+                total += Math.min(n, remaining);
             }
-            out.write(buf, 0, Math.min(n, remaining));
-            total += Math.min(n, remaining);
+            return out.toString(StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return "";
         }
-        return out.toString(StandardCharsets.UTF_8);
     }
 
     private void deleteQuietly(Path dir) {

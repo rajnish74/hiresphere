@@ -1,5 +1,6 @@
 package com.hiresphere.webhook;
 
+import com.hiresphere.common.exception.BadRequestException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
@@ -32,6 +33,7 @@ public class WebhookDispatcher {
 
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
+            .followRedirects(HttpClient.Redirect.NEVER)
             .build();
 
     @Async
@@ -74,7 +76,6 @@ public class WebhookDispatcher {
         return deliverNow(delivery, endpoint);
     }
 
-    // runs every 30s to pick up failed deliveries whose backoff timer has elapsed
     @Scheduled(fixedDelay = 30_000)
     public void processRetries() {
         List<WebhookDelivery> due = deliveryRepo
@@ -98,12 +99,23 @@ public class WebhookDispatcher {
     private WebhookDelivery deliverNow(WebhookDelivery delivery, WebhookEndpoint endpoint) {
         delivery.setAttemptCount(delivery.getAttemptCount() + 1);
         long nowSec = Instant.now().getEpochSecond();
-        // include timestamp in HMAC so receiver can reject replayed payloads
         String signature = signer.sign(endpoint.getSigningSecret(), nowSec, delivery.getPayload());
+
+        URI targetUri;
+        try {
+            targetUri = WebhookUrlValidator.validate(endpoint.getUrl());
+        } catch (BadRequestException ssrfBlocked) {
+            log.warn("Blocked unsafe webhook delivery {} to {}: {}",
+                    delivery.getId(), endpoint.getUrl(), ssrfBlocked.getMessage());
+            delivery.setStatus(WebhookDelivery.Status.FAILED);
+            delivery.setErrorMessage("Blocked by SSRF policy: " + truncate(ssrfBlocked.getMessage(), 220));
+            delivery.setNextRetryAt(null);
+            return deliveryRepo.save(delivery);
+        }
 
         try {
             HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(endpoint.getUrl()))
+                    .uri(targetUri)
                     .timeout(Duration.ofSeconds(8))
                     .header("Content-Type", "application/json")
                     .header("User-Agent", "HireSphere-Webhooks/1.0")
