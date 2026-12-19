@@ -17,9 +17,11 @@ import com.hiresphere.recruiter.dto.CompanySummary;
 import com.hiresphere.recruiter.entity.CompanyStatus;
 import com.hiresphere.recruiter.service.CompanyService;
 import com.hiresphere.skill.service.SkillService;
+import com.hiresphere.subscription.service.SubscriptionService;
 import com.hiresphere.user.dto.UserResponse;
 import com.hiresphere.user.service.UserService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -40,6 +42,9 @@ public class JobService {
     private final SkillService skillService;
     private final UserService userService;
     private final org.springframework.context.ApplicationEventPublisher eventPublisher;
+
+    @Autowired(required = false)
+    private SubscriptionService subscriptionService;
 
     @Transactional
     public JobResponse create(Long userId, JobRequest req) {
@@ -96,6 +101,9 @@ public class JobService {
         if (!user.emailVerified()) {
             throw new AppException(HttpStatus.FORBIDDEN,
                     "Please verify your email address before publishing jobs");
+        }
+        if (subscriptionService != null && job.getStatus() != JobStatus.PUBLISHED) {
+            subscriptionService.assertCanPublishJob(company.id());
         }
         if (job.getExpiresAt() != null && job.getExpiresAt().isBefore(Instant.now())) {
             throw new BadRequestException("The expiry date is in the past. Update the job before publishing.");

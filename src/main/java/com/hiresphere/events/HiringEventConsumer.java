@@ -21,11 +21,13 @@ public class HiringEventConsumer {
     private static final int MAX_RECENT = 20;
 
     private final JsonMapper jsonMapper;
+    private final MeterRegistry registry;
     private final Counter consumedCounter;
     private final Deque<HiringDomainEvent> recentEvents = new ConcurrentLinkedDeque<>();
 
     public HiringEventConsumer(JsonMapper jsonMapper, MeterRegistry registry) {
         this.jsonMapper = jsonMapper;
+        this.registry = registry;
         this.consumedCounter = Counter.builder("hiresphere_kafka_events_consumed_total")
                 .description("Hiring domain events consumed from Apache Kafka")
                 .register(registry);
@@ -36,6 +38,10 @@ public class HiringEventConsumer {
         try {
             HiringDomainEvent event = jsonMapper.readValue(payload, HiringDomainEvent.class);
             consumedCounter.increment();
+            Counter.builder("hiresphere_kafka_events_by_type_total")
+                    .tag("eventType", event.eventType() != null ? event.eventType() : "UNKNOWN")
+                    .register(registry)
+                    .increment();
             recentEvents.addFirst(event);
             while (recentEvents.size() > MAX_RECENT) {
                 recentEvents.pollLast();

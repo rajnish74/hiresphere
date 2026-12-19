@@ -1,5 +1,6 @@
 package com.hiresphere.subscription.service;
 
+import com.hiresphere.common.exception.AppException;
 import com.hiresphere.common.exception.BadRequestException;
 import com.hiresphere.events.HiringEventPublisher;
 import com.hiresphere.recruiter.service.CompanyService;
@@ -11,6 +12,7 @@ import com.hiresphere.subscription.repository.CompanySubscriptionRepository;
 import com.hiresphere.subscription.repository.SubscriptionEventRepository;
 import com.hiresphere.tenant.TenantGuard;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +33,25 @@ public class SubscriptionService {
     private final TenantGuard tenantGuard;
     private final JdbcTemplate jdbcTemplate;
     private final HiringEventPublisher eventPublisher;
+
+    @Transactional(readOnly = true)
+    public void assertCanPublishJob(Long companyId) {
+        CompanySubscription sub = subscriptionRepo.findByCompanyId(companyId).orElse(null);
+        int maxActiveJobs = sub != null ? sub.getMaxActiveJobs() : SubscriptionPlan.FREE.maxActiveJobs();
+        String planCode = sub != null ? sub.getPlanCode() : SubscriptionPlan.FREE.name();
+
+        int activeJobs = queryCount(
+                "SELECT COUNT(*) FROM jobs WHERE company_id = ? AND status = 'PUBLISHED' AND deleted = FALSE",
+                companyId);
+
+        if (activeJobs >= maxActiveJobs) {
+            throw new AppException(
+                    HttpStatus.PAYMENT_REQUIRED,
+                    "Active job limit reached (" + activeJobs + "/" + maxActiveJobs
+                            + " on " + planCode + " plan). Upgrade your plan in Settings -> Billing & Plan to publish more jobs."
+            );
+        }
+    }
 
     @Transactional
     public SubscriptionOverviewDto getOverview(Long recruiterUserId) {
