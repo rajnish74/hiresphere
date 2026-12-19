@@ -116,7 +116,7 @@ public class CodeExecutionController {
         }
     }
 
-    static void validateCodeSafety(String code) {
+    public static void validateCodeSafety(String code) {
         for (Pattern pattern : BLOCKED_PATTERNS) {
             if (pattern.matcher(code).find()) {
                 throw new BadRequestException("Code uses restricted system, environment, or network APIs.");
