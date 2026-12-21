@@ -122,10 +122,3 @@ npm install && npm run dev
 ---
 
 ## Engineering Roadmap
-
-- [x] **Phase 0 & 1:** Core Verified ATS, AI Career & Recruiter Co-Pilot, Proctored OA, WebRTC (`hs-xxxx-xxxx`) + Self-Hosted Code Sandbox, PDFBox Digital Offers, Multi-Role Workspace RBAC, Admin Governance & GDPR Export (`V1`–`V38`)
-- [x] **Phase 2 (Track 1 — Security & Integrations):** Distributed Redis Lua Rate Limiting, RFC 6238 TOTP 2FA/MFA (`V39`), HMAC-SHA256 Signed Outbound Webhooks (`V40`)
-- [x] **Phase 3A (Track 2 — Candidate AI Suite & Market Intelligence):** AI Resume Parser Auto-Fill, Per-Job Cover Letter Tailoring, SSE Streaming AI Career Coach (`V41`), `PERCENTILE_CONT` Salary Insights, Company-Scoped Referrals (`V42`)
-- [x] **Phase 3B (Track 3 — Recruiter & Brand Suite):** Post-Hire Onboarding (`V44`–`V46`), Branded Career Pages & Verified Reviews (`V47`), Interview Transcript AI Summary (`V48`), Automated Outreach Sequences (`V49`), 5-Signal Offer Acceptance Predictor, Passwordless Reference Checks (`V50`)
-- [x] **Phase 3C (Track 4 — Assessment & AI Depth):** Skill Graph / Ontology (`V51`), Anti-Cheat & Jaccard Plagiarism Telemetry (`V52`), Work-Sample Mini Projects & 4-Axis Rubric (`V53`), Mock Interview Delivery & Filler-Word Analytics, Behavioral Work-Style Assessments (`V54`)
-- [x] **Phase 4 (Track 5 — Scale, Event Bus & Observability):** Installable PWA + Branded Boot Splash, Multi-Tenant Hardening (`TenantContext`, `TenantGuard`, MDC), Employer SaaS Subscriptions & Quotas (`V55`), Redis-Cached Hybrid Job Recommendations, Prometheus + Auto-Provisioned Grafana Live Observability, and Apache Kafka 3.9 KRaft Async Event Bus
