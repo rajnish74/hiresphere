@@ -161,6 +161,48 @@ public class SubscriptionService {
         return toOverview(company.id(), company.name(), saved);
     }
 
+    @Transactional
+    public void activatePaidPlan(Long companyId, Long actorUserId, SubscriptionPlan targetPlan, String cycle, String paymentRef) {
+        CompanySubscription sub = subscriptionRepo.findByCompanyId(companyId)
+                .orElseGet(() -> provisionFree(companyId, actorUserId));
+
+        String previousPlan = sub.getPlanCode();
+        int chargedInr = targetPlan.priceFor(cycle);
+        Instant now = Instant.now();
+
+        sub.setPlanCode(targetPlan.name());
+        sub.setStatus("ACTIVE");
+        sub.setBillingCycle(cycle);
+        sub.setPriceInr(chargedInr);
+        sub.setMaxActiveJobs(targetPlan.maxActiveJobs());
+        sub.setMaxTeamSeats(targetPlan.maxTeamSeats());
+        sub.setMaxMonthlyAiCredits(targetPlan.maxMonthlyAiCredits());
+        sub.setTestMode(true);
+        sub.setRenewsAt(now.plus("YEARLY".equals(cycle) ? 365 : 30, ChronoUnit.DAYS));
+        sub.setUpdatedAt(now);
+        CompanySubscription saved = subscriptionRepo.save(sub);
+
+        SubscriptionEvent event = new SubscriptionEvent();
+        event.setCompanyId(companyId);
+        event.setFromPlan(previousPlan);
+        event.setToPlan(targetPlan.name());
+        event.setBillingCycle(cycle);
+        event.setAmountInr(chargedInr);
+        event.setNote("Razorpay payment verified (" + paymentRef + "): " + previousPlan + " -> " + targetPlan.name());
+        event.setActorUserId(actorUserId);
+        event.setCreatedAt(now);
+        eventRepo.save(event);
+
+        eventPublisher.publish(
+                "SUBSCRIPTION_PLAN_CHANGED",
+                companyId,
+                actorUserId,
+                saved.getId(),
+                "Paid upgrade via Razorpay (" + paymentRef + "): " + previousPlan + " -> " + targetPlan.name()
+        );
+    }
+
+
     private CompanySubscription provisionFree(Long companyId, Long actorUserId) {
         SubscriptionPlan free = SubscriptionPlan.FREE;
         CompanySubscription fresh = new CompanySubscription();

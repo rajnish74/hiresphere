@@ -107,7 +107,8 @@ public class SecurityConfig {
                                     "/api/v1/auth/verify-email",
                                     "/api/v1/auth/forgot-password",
                                     "/api/v1/auth/reset-password",
-                                    "/api/v1/auth/oauth/**"
+                                    "/api/v1/auth/oauth/**",
+                                    "/api/v1/webhooks/razorpay"
                             ).permitAll()
 
                             // Public actuator health and API documentation
