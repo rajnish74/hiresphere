@@ -13,6 +13,7 @@ import com.hiresphere.recruiter.dto.CompanySummary;
 import com.hiresphere.recruiter.entity.CompanyStatus;
 import com.hiresphere.recruiter.service.CompanyService;
 import com.hiresphere.skill.service.SkillService;
+import com.hiresphere.subscription.service.SubscriptionService;
 import com.hiresphere.user.dto.UserResponse;
 import com.hiresphere.user.entity.Role;
 import com.hiresphere.user.service.UserService;
@@ -53,6 +54,10 @@ class JobServiceTest {
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
+    // Added SubscriptionService mock
+    @Mock
+    private SubscriptionService subscriptionService;
+
     private JobService service;
 
     @BeforeEach
@@ -62,7 +67,8 @@ class JobServiceTest {
                 companyService,
                 skillService,
                 userService,
-                eventPublisher
+                eventPublisher,
+                subscriptionService
         );
     }
 

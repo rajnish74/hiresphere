@@ -64,26 +64,50 @@ class RateLimitSecurityTest {
         assertThat(res.getHeader("Retry-After")).isEqualTo("27");
     }
 
+
     @Test
     void shouldUseIpScopeForAuthPolicyEvenWhenAuthenticated() throws Exception {
         RedisSlidingWindowLimiter limiter = mock(RedisSlidingWindowLimiter.class);
-        when(limiter.check(eq("rl:auth:ip:203.0.113.9"), eq(RateLimitPolicy.AUTH)))
-                .thenReturn(new RedisSlidingWindowLimiter.Decision(true, 10, 9, 0));
 
-        Jwt jwt = Jwt.withTokenValue("tok").header("alg", "none").subject("99").build();
-        SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken(jwt, null));
+        when(limiter.check(
+                eq("rl:auth:ip:198.51.100.7"),
+                eq(RateLimitPolicy.AUTH)
+        )).thenReturn(
+                new RedisSlidingWindowLimiter.Decision(true, 10, 9, 0)
+        );
+
+        Jwt jwt = Jwt.withTokenValue("tok")
+                .header("alg", "none")
+                .subject("99")
+                .build();
+
+        SecurityContextHolder.getContext()
+                .setAuthentication(new TestingAuthenticationToken(jwt, null));
 
         RateLimitInterceptor interceptor = new RateLimitInterceptor(limiter);
-        HandlerMethod handler = new HandlerMethod(new DummyController(), DummyController.class.getMethod("authEndpoint"));
+
+        HandlerMethod handler = new HandlerMethod(
+                new DummyController(),
+                DummyController.class.getMethod("authEndpoint")
+        );
+
         MockHttpServletRequest req = new MockHttpServletRequest();
-        req.addHeader("X-Forwarded-For", "203.0.113.9, 10.0.0.1");
+
+        req.setRemoteAddr("198.51.100.7");
+        req.addHeader("X-Forwarded-For", "198.51.100.7, 10.0.0.1");
+
         MockHttpServletResponse res = new MockHttpServletResponse();
 
         boolean passed = interceptor.preHandle(req, res, handler);
 
         assertThat(passed).isTrue();
-        verify(limiter).check("rl:auth:ip:203.0.113.9", RateLimitPolicy.AUTH);
+
+        verify(limiter).check(
+                "rl:auth:ip:198.51.100.7",
+                RateLimitPolicy.AUTH
+        );
     }
+
 
     @Test
     @SuppressWarnings("unchecked")

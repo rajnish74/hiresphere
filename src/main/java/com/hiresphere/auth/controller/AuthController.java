@@ -64,6 +64,7 @@ public class AuthController {
     }
 
     @PostMapping("/resend-verification")
+    @RateLimit(RateLimitPolicy.AUTH)
     public ApiResponse<Void> resendVerification(@AuthenticationPrincipal Jwt jwt) {
         emailVerificationService.resend(Long.valueOf(jwt.getSubject()));
         return ApiResponse.<Void>ok("Verification email sent", null);
@@ -78,6 +79,7 @@ public class AuthController {
     }
 
     @PostMapping("/reset-password")
+    @RateLimit(RateLimitPolicy.AUTH)
     public ApiResponse<Void> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
         passwordService.reset(request.token(), request.newPassword());
         return ApiResponse.<Void>ok("Password updated. Please log in again.", null);

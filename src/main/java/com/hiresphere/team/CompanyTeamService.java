@@ -6,6 +6,7 @@ import com.hiresphere.common.exception.BadRequestException;
 import com.hiresphere.config.EmailProperties;
 import com.hiresphere.recruiter.entity.Company;
 import com.hiresphere.recruiter.repository.CompanyRepository;
+import com.hiresphere.subscription.service.SubscriptionService;
 import com.hiresphere.user.entity.User;
 import com.hiresphere.user.repository.UserRepository;
 import jakarta.mail.internet.MimeMessage;
@@ -34,6 +35,8 @@ public class CompanyTeamService {
     private final JavaMailSender mailSender;
     private final EmailProperties emailProps;
     private final ApplicationEventPublisher eventPublisher;
+
+    private final SubscriptionService subscriptionService;
 
     @Transactional
     public TeamDtos.TeamSummaryResponse getTeam(Long userId) {
@@ -97,24 +100,36 @@ public class CompanyTeamService {
         );
     }
 
+
     @Transactional
     public TeamDtos.TeamMemberItem inviteMember(Long ownerUserId, TeamDtos.InviteMemberRequest req) {
         Company company = requireOwnerCompany(ownerUserId);
+
         if (req.role() == CompanyMemberRole.OWNER) {
             throw new BadRequestException("Cannot invite another user as OWNER");
         }
 
         String email = req.email().trim().toLowerCase();
+
         User owner = userRepository.findById(ownerUserId).orElse(null);
+
         if (owner != null && owner.getEmail().equalsIgnoreCase(email)) {
             throw new BadRequestException("You are already the workspace owner");
         }
 
-        if (memberRepository.findByCompanyIdAndMemberEmailIgnoreCase(company.getId(), email).isPresent()) {
-            throw new AppException(HttpStatus.CONFLICT, "This email is already invited or in your team");
+        if (memberRepository.findByCompanyIdAndMemberEmailIgnoreCase(
+                company.getId(), email
+        ).isPresent()) {
+            throw new AppException(
+                    HttpStatus.CONFLICT,
+                    "This email is already invited or in your team"
+            );
         }
 
+        subscriptionService.assertCanAddSeat(company.getId());
+
         User existingUser = userRepository.findByEmail(email).orElse(null);
+
         CompanyTeamMember m = new CompanyTeamMember();
         m.setCompanyId(company.getId());
         m.setMemberEmail(email);
@@ -122,7 +137,6 @@ public class CompanyTeamService {
         m.setInvitedByUserId(ownerUserId);
         m.setCreatedAt(Instant.now());
 
-        // If user is already registered on HireSphere, activate immediately!
         if (existingUser != null) {
             m.setUserId(existingUser.getId());
             m.setMemberName(existingUser.getFullName());
@@ -134,12 +148,20 @@ public class CompanyTeamService {
         }
 
         CompanyTeamMember saved = memberRepository.save(m);
-        sendInviteEmail(email, company.getName(), req.role(), saved.getInviteToken());
+
+        sendInviteEmail(
+                email,
+                company.getName(),
+                req.role(),
+                saved.getInviteToken()
+        );
 
         return new TeamDtos.TeamMemberItem(
                 saved.getId(),
                 saved.getMemberEmail(),
-                saved.getMemberName() != null ? saved.getMemberName() : saved.getMemberEmail(),
+                saved.getMemberName() != null
+                        ? saved.getMemberName()
+                        : saved.getMemberEmail(),
                 saved.getTeamRole(),
                 saved.getStatus(),
                 saved.getCreatedAt(),

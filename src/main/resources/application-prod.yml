@@ -24,3 +24,9 @@ springdoc:
 app:
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:}
+  code-runner:
+    mode: ${CODE_RUNNER_MODE:disabled}
+  webhooks:
+    require-https: ${WEBHOOK_REQUIRE_HTTPS:true}
+  billing:
+    allow-test-plan-upgrades: ${BILLING_ALLOW_TEST_PLAN_UPGRADES:false}

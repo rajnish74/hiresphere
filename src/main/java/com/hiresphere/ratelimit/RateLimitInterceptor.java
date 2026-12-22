@@ -4,6 +4,7 @@ import com.hiresphere.common.exception.AppException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -19,6 +20,8 @@ import java.util.Locale;
 public class RateLimitInterceptor implements HandlerInterceptor {
 
     private final RedisSlidingWindowLimiter limiter;
+    @Value("${app.rate-limit.trusted-proxy-hops:0}")
+    private int trustedProxyHops = 0;
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
@@ -62,10 +65,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
     }
 
     private String extractClientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
+        return ClientIpResolver.resolve(
+                request.getRemoteAddr(), request.getHeader("X-Forwarded-For"), trustedProxyHops);
     }
 }

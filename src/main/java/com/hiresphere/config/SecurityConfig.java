@@ -4,6 +4,8 @@ package com.hiresphere.config;
 import com.hiresphere.user.service.TokenVersionService;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import lombok.RequiredArgsConstructor;
+
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -21,6 +23,8 @@ import org.springframework.security.oauth2.jwt.*;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
@@ -42,52 +46,114 @@ public class SecurityConfig {
     private final RestAccessDeniedHandler accessDeniedHandler;
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            @Value("${app.security.public-metrics:false}") boolean publicMetrics,
+            @Value("${app.security.metrics-token:}") String metricsToken
+    ) throws Exception {
 
         http
                 .cors(Customizer.withDefaults())
+
                 .csrf(csrf -> csrf.disable())
+
+                .headers(headers -> headers
+                        .referrerPolicy(r -> r.policy(
+                                ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER
+                        ))
+                        .httpStrictTransportSecurity(hsts -> hsts
+                                .includeSubDomains(true)
+                                .maxAgeInSeconds(31536000)
+                        )
+                )
+
+                .addFilterBefore(
+                        new MetricsAccessFilter(metricsToken),
+                        AuthorizationFilter.class
+                )
+
                 .sessionManagement(s ->
                         s.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
                 )
-                .authorizeHttpRequests(auth -> auth
-                        // Public authentication endpoints
-                        .requestMatchers(
-                                "/api/v1/auth/register",
-                                "/api/v1/auth/login",
-                                "/api/v1/auth/mfa/verify-login",
-                                "/api/v1/auth/refresh",
-                                "/api/v1/auth/logout",
-                                "/api/v1/auth/verify-email",
-                                "/api/v1/auth/forgot-password",
-                                "/api/v1/auth/reset-password",
-                                "/api/v1/auth/oauth/**"
-                        ).permitAll()
-                        // Public actuator and API documentation
-                        .requestMatchers(
-                                "/actuator/health",
-                                "/actuator/health/**",
+
+                .authorizeHttpRequests(auth -> {
+
+                    // Metrics access configuration
+                    if (publicMetrics) {
+
+                        auth.requestMatchers(
                                 "/actuator/prometheus",
-                                "/v3/api-docs",
-                                "/v3/api-docs/**",
-                                "/swagger-ui.html",
-                                "/swagger-ui/**",
-                                "/webjars/**"
-                        ).permitAll()
-                        // Public job listing APIs
-                        .requestMatchers(HttpMethod.GET, "/api/v1/jobs", "/api/v1/jobs/**").permitAll()
-                        // Public notification stream
-                        .requestMatchers(HttpMethod.GET, "/api/v1/notifications/stream").permitAll()
-                        // Public interview room events
-                        .requestMatchers(HttpMethod.GET, "/api/v1/interview-rooms/*/events").permitAll()
+                                "/actuator/metrics",
+                                "/actuator/metrics/**"
+                        ).permitAll();
 
-                        // Public APIs
-                        .requestMatchers(HttpMethod.GET, "/api/v1/public/**").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/public/references/*").permitAll()
+                    } else {
 
-                        // All remaining endpoints require authentication
-                        .anyRequest().authenticated()
-                )
+                        auth.requestMatchers(
+                                "/actuator/prometheus",
+                                "/actuator/metrics",
+                                "/actuator/metrics/**"
+                        ).hasAnyRole("ADMIN", "METRICS");
+                    }
+
+                    auth
+                            // Public authentication endpoints
+                            .requestMatchers(
+                                    "/api/v1/auth/register",
+                                    "/api/v1/auth/login",
+                                    "/api/v1/auth/mfa/verify-login",
+                                    "/api/v1/auth/refresh",
+                                    "/api/v1/auth/logout",
+                                    "/api/v1/auth/verify-email",
+                                    "/api/v1/auth/forgot-password",
+                                    "/api/v1/auth/reset-password",
+                                    "/api/v1/auth/oauth/**"
+                            ).permitAll()
+
+                            // Public actuator health and API documentation
+                            .requestMatchers(
+                                    "/actuator/health",
+                                    "/actuator/health/**",
+                                    "/v3/api-docs",
+                                    "/v3/api-docs/**",
+                                    "/swagger-ui.html",
+                                    "/swagger-ui/**",
+                                    "/webjars/**"
+                            ).permitAll()
+
+                            // Public job listing APIs
+                            .requestMatchers(
+                                    HttpMethod.GET,
+                                    "/api/v1/jobs",
+                                    "/api/v1/jobs/**"
+                            ).permitAll()
+
+                            // Public notification stream
+                            .requestMatchers(
+                                    HttpMethod.GET,
+                                    "/api/v1/notifications/stream"
+                            ).permitAll()
+
+                            // Public interview room events
+                            .requestMatchers(
+                                    HttpMethod.GET,
+                                    "/api/v1/interview-rooms/*/events"
+                            ).permitAll()
+
+                            // Public APIs
+                            .requestMatchers(
+                                    HttpMethod.GET,
+                                    "/api/v1/public/**"
+                            ).permitAll()
+
+                            .requestMatchers(
+                                    HttpMethod.POST,
+                                    "/api/v1/public/references/*"
+                            ).permitAll()
+
+                            // All remaining endpoints require authentication
+                            .anyRequest().authenticated();
+                })
 
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint(authenticationEntryPoint)
@@ -96,7 +162,9 @@ public class SecurityConfig {
 
                 .oauth2ResourceServer(oauth -> oauth
                         .jwt(jwt ->
-                                jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())
+                                jwt.jwtAuthenticationConverter(
+                                        jwtAuthenticationConverter()
+                                )
                         )
                         .authenticationEntryPoint(authenticationEntryPoint)
                         .accessDeniedHandler(accessDeniedHandler)
@@ -142,11 +210,15 @@ public class SecurityConfig {
 
     private JwtAuthenticationConverter jwtAuthenticationConverter() {
 
-        JwtGrantedAuthoritiesConverter granted = new JwtGrantedAuthoritiesConverter();
+        JwtGrantedAuthoritiesConverter granted =
+                new JwtGrantedAuthoritiesConverter();
+
         granted.setAuthoritiesClaimName("role");
         granted.setAuthorityPrefix("ROLE_");
 
-        JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
+        JwtAuthenticationConverter converter =
+                new JwtAuthenticationConverter();
+
         converter.setJwtGrantedAuthoritiesConverter(granted);
 
         return converter;

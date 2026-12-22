@@ -1,6 +1,7 @@
 package com.hiresphere.auth;
 
 import com.hiresphere.auth.dto.LoginRequest;
+import com.hiresphere.auth.mfa.UserMfaRepository;
 import com.hiresphere.auth.service.AuthService;
 import com.hiresphere.auth.service.EmailVerificationService;
 import com.hiresphere.auth.service.JwtService;
@@ -50,6 +51,9 @@ class AuthServiceTest {
     private EmailVerificationService emailVerificationService;
     @Mock
     private ApplicationEventPublisher events;
+
+    @Mock
+    private UserMfaRepository userMfaRepository;
 
     @InjectMocks
     private AuthService service;

@@ -4,10 +4,12 @@ spring:
     name: hiresphere
   profiles:
     default: dev
+
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/hiresphere}
     username: ${DB_USER:hire_user}
     password: ${DB_PASSWORD:hire_pass}
+
   jpa:
     hibernate:
       ddl-auto: validate
@@ -16,17 +18,22 @@ spring:
       hibernate:
         format_sql: true
         default_batch_fetch_size: 50
+
   flyway:
     enabled: true
+
   threads:
     virtual:
       enabled: true
+
   lifecycle:
     timeout-per-shutdown-phase: 20s
+
   servlet:
     multipart:
       max-file-size: 5MB
       max-request-size: 6MB
+
   mail:
     host: ${MAIL_HOST:localhost}
     port: ${MAIL_PORT:1025}
@@ -74,10 +81,30 @@ app:
     refresh-token-days: 7
     issuer: hiresphere
 
+  # Security configuration
   security:
     login:
       max-attempts: 5
       block-minutes: 15
+    public-metrics: ${APP_SECURITY_PUBLIC_METRICS:false}
+    metrics-token: ${METRICS_TOKEN:}
+
+  # Rate limit configuration
+  rate-limit:
+    trusted-proxy-hops: ${RATE_LIMIT_TRUSTED_PROXY_HOPS:0}
+
+  # Code runner configuration
+  code-runner:
+    mode: ${CODE_RUNNER_MODE:local}
+    remote-url: ${CODE_RUNNER_REMOTE_URL:}
+
+  # Webhook security configuration
+  webhooks:
+    require-https: ${WEBHOOK_REQUIRE_HTTPS:false}
+
+  # Billing configuration
+  billing:
+    allow-test-plan-upgrades: ${BILLING_ALLOW_TEST_PLAN_UPGRADES:true}
 
   storage:
     type: ${STORAGE_TYPE:local}

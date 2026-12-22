@@ -4,6 +4,11 @@ logging:
   pattern:
     level: "%5p [%X{requestId:-}]"
 
+
+app:
+  security:
+    public-metrics: true
+
 springdoc:
   api-docs:
     enabled: true

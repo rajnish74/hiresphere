@@ -41,6 +41,7 @@ public class RedisSlidingWindowLimiter {
 
     private final ObjectProvider<StringRedisTemplate> redisProvider;
     private final DefaultRedisScript<List> script;
+    private final LocalSlidingWindowLimiter localLimiter = new LocalSlidingWindowLimiter();
 
     public RedisSlidingWindowLimiter(ObjectProvider<StringRedisTemplate> redisProvider) {
         this.redisProvider = redisProvider;
@@ -50,7 +51,7 @@ public class RedisSlidingWindowLimiter {
     public Decision check(String key, RateLimitPolicy policy) {
         StringRedisTemplate redis = redisProvider.getIfAvailable();
         if (redis == null) {
-            return new Decision(true, policy.getMaxRequests(), policy.getMaxRequests(), 0);
+            return checkLocally(key, policy);
         }
         long nowMs = System.currentTimeMillis();
         long windowMs = policy.getWindowSeconds() * 1000L;
@@ -67,15 +68,21 @@ public class RedisSlidingWindowLimiter {
                     uniqueMember
             );
             if (res == null || res.size() < 3) {
-                return new Decision(true, policy.getMaxRequests(), policy.getMaxRequests(), 0);
-            }
+                return checkLocally(key, policy);            }
             boolean allowed = res.get(0) == 1L;
             long remaining = Math.max(0L, res.get(1));
             long retryAfter = Math.max(0L, res.get(2));
             return new Decision(allowed, policy.getMaxRequests(), remaining, retryAfter);
         } catch (Exception e) {
-            log.error("Redis rate limiter unavailable (fail-open for key {}): {}", key, e.getMessage());
-            return new Decision(true, policy.getMaxRequests(), policy.getMaxRequests(), 0);
+            log.warn("Redis rate limiter unavailable, using in-memory fallback for key {}: {}", key, e.getMessage());
+            return checkLocally(key, policy);
         }
+    }
+
+
+    private Decision checkLocally(String key, RateLimitPolicy policy) {
+        LocalSlidingWindowLimiter.Result r = localLimiter.check(
+                key, policy.getMaxRequests(), policy.getWindowSeconds() * 1000L, System.currentTimeMillis());
+        return new Decision(r.allowed(), policy.getMaxRequests(), r.remaining(), r.retryAfterSeconds());
     }
 }

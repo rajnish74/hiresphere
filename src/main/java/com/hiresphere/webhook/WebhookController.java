@@ -33,6 +33,8 @@ public class WebhookController {
     private final WebhookDeliveryRepository deliveryRepo;
     private final WebhookSigner signer;
     private final WebhookDispatcher dispatcher;
+    @org.springframework.beans.factory.annotation.Value("${app.webhooks.require-https:false}")
+    private boolean requireHttps = false;
 
     public record CreateEndpointRequest(
             @NotBlank String url,
@@ -133,23 +135,11 @@ public class WebhookController {
                 .orElseThrow(() -> new ResourceNotFoundException("Webhook endpoint not found"));
     }
 
-    // basic SSRF guard: block localhost / cloud metadata URLs from being called by our server
     private String validateWebhookUrl(String raw) {
-        try {
-            URI uri = URI.create(raw.trim());
-            String scheme = uri.getScheme();
-            String host = uri.getHost();
-            if (scheme == null || (!scheme.equals("https") && !scheme.equals("http")) || host == null) {
-                throw new BadRequestException("Webhook URL must start with http:// or https://");
-            }
-            String lower = host.toLowerCase();
-            if (lower.equals("localhost") || lower.startsWith("127.") || lower.equals("0.0.0.0")
-                    || lower.startsWith("169.254.") || lower.equals("::1")) {
-                throw new BadRequestException("Local or internal URLs are not allowed for webhooks");
-            }
-            return uri.toString();
-        } catch (IllegalArgumentException e) {
-            throw new BadRequestException("Invalid webhook URL");
+        URI uri = WebhookUrlValidator.validate(raw);
+        if (requireHttps && !"https".equalsIgnoreCase(uri.getScheme())) {
+            throw new BadRequestException("Webhook URL must use https://");
         }
+        return uri.toString();
     }
 }

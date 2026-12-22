@@ -2,6 +2,8 @@ package com.hiresphere.auth.mfa;
 
 import com.hiresphere.auth.dto.AuthResponse;
 import com.hiresphere.common.dto.ApiResponse;
+import com.hiresphere.ratelimit.RateLimit;
+import com.hiresphere.ratelimit.RateLimitPolicy;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -41,6 +43,7 @@ public class MfaController {
     }
 
     @PostMapping("/verify-login")
+    @RateLimit(RateLimitPolicy.AUTH)
     public ApiResponse<AuthResponse> verifyLogin(@Valid @RequestBody VerifyLoginRequest req) {
         return ApiResponse.ok("Login successful",
                 mfaService.verifyLogin(req.challengeToken(), req.code()));

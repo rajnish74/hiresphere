@@ -99,7 +99,7 @@ public class EmailService {
 
     private void deliverViaBrevo(String to, String subject, String html) throws Exception {
         Map<String, Object> body = Map.of(
-                "sender", Map.of("name", "HireSphere", "email", props.from()),
+                "sender", brevoSender(props.from()),
                 "to", List.of(Map.of("email", to)),
                 "subject", subject,
                 "htmlContent", html
@@ -117,6 +117,17 @@ public class EmailService {
         if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
             throw new IllegalStateException("Brevo HTTP " + resp.statusCode() + ": " + resp.body());
         }
+    }
+
+    static Map<String, String> brevoSender(String from) {
+        String value = from == null ? "" : from.trim();
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("^\\s*\"?([^\"<]*?)\"?\\s*<([^>]+)>\\s*$").matcher(value);
+        if (m.matches()) {
+            String name = m.group(1).trim();
+            return Map.of("name", name.isEmpty() ? "HireSphere" : name, "email", m.group(2).trim());
+        }
+        return Map.of("name", "HireSphere", "email", value);
     }
 
     private boolean pause(long millis) {

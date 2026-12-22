@@ -34,6 +34,26 @@ public class SubscriptionService {
     private final JdbcTemplate jdbcTemplate;
     private final HiringEventPublisher eventPublisher;
 
+
+    @org.springframework.beans.factory.annotation.Value("${app.billing.allow-test-plan-upgrades:true}")
+    private boolean allowTestPlanUpgrades = true;
+
+    @Transactional(readOnly = true)
+    public void assertCanAddSeat(Long companyId) {
+        CompanySubscription sub = subscriptionRepo.findByCompanyId(companyId).orElse(null);
+        int maxSeats = sub != null ? sub.getMaxTeamSeats() : SubscriptionPlan.FREE.maxTeamSeats();
+        String planCode = sub != null ? sub.getPlanCode() : SubscriptionPlan.FREE.name();
+
+        int usedSeats = 1 + queryCount("SELECT COUNT(*) FROM company_team_members WHERE company_id = ?", companyId);
+
+        if (usedSeats >= maxSeats) {
+            throw new AppException(
+                    HttpStatus.PAYMENT_REQUIRED,
+                    "Team seat limit reached (" + usedSeats + "/" + maxSeats + " on " + planCode
+                            + " plan). Upgrade your plan in Settings -> Billing & Plan to invite more members.");
+        }
+    }
+
     @Transactional(readOnly = true)
     public void assertCanPublishJob(Long companyId) {
         CompanySubscription sub = subscriptionRepo.findByCompanyId(companyId).orElse(null);
@@ -64,21 +84,34 @@ public class SubscriptionService {
         return toOverview(company.id(), company.name(), sub);
     }
 
+
     @Transactional
     public SubscriptionOverviewDto changePlan(Long recruiterUserId, ChangePlanRequest req) {
+
         var company = companyService.getOwnCompanySummary(recruiterUserId);
         tenantGuard.assertSameTenant(company.id(), "COMPANY_SUBSCRIPTION");
 
         SubscriptionPlan targetPlan;
+
         try {
-            targetPlan = SubscriptionPlan.valueOf(req.planCode().trim().toUpperCase(Locale.ROOT));
+            targetPlan = SubscriptionPlan.valueOf(
+                    req.planCode().trim().toUpperCase(Locale.ROOT)
+            );
         } catch (IllegalArgumentException e) {
             throw new BadRequestException("Unsupported plan code: " + req.planCode());
         }
 
         String cycle = req.billingCycle().trim().toUpperCase(Locale.ROOT);
+
         if (!"MONTHLY".equals(cycle) && !"YEARLY".equals(cycle)) {
             throw new BadRequestException("Billing cycle must be MONTHLY or YEARLY.");
+        }
+
+        if (targetPlan != SubscriptionPlan.FREE && !allowTestPlanUpgrades) {
+            throw new AppException(
+                    HttpStatus.PAYMENT_REQUIRED,
+                    "Paid plans require payment, which is not enabled yet. Please contact support to upgrade."
+            );
         }
 
         CompanySubscription sub = subscriptionRepo.findByCompanyId(company.id())
@@ -96,9 +129,11 @@ public class SubscriptionService {
         sub.setMaxTeamSeats(targetPlan.maxTeamSeats());
         sub.setMaxMonthlyAiCredits(targetPlan.maxMonthlyAiCredits());
         sub.setTestMode(true);
+
         sub.setRenewsAt(targetPlan == SubscriptionPlan.FREE
                 ? null
                 : now.plus("YEARLY".equals(cycle) ? 365 : 30, ChronoUnit.DAYS));
+
         sub.setUpdatedAt(now);
 
         CompanySubscription saved = subscriptionRepo.save(sub);
@@ -112,6 +147,7 @@ public class SubscriptionService {
         event.setNote("Test-mode plan switch: " + previousPlan + " → " + targetPlan.name());
         event.setActorUserId(recruiterUserId);
         event.setCreatedAt(now);
+
         eventRepo.save(event);
 
         eventPublisher.publish(
