@@ -2,123 +2,265 @@
 
 # HireSphere
 
-**Full-Stack AI Hiring, Proctored Screening, Live Technical Interviewing & Enterprise Observability Platform**
+**An AI-assisted hiring platform — job board, applicant tracking, assessments, live technical interviews and offers — in one multi-tenant Spring Boot backend.**
 
 <p>
   <img src="https://img.shields.io/badge/Java-21-ED8B00?style=flat-square&logo=openjdk&logoColor=white" alt="Java 21" />
-  <img src="https://img.shields.io/badge/Spring_Boot-4.1.2-6DB33F?style=flat-square&logo=springboot&logoColor=white" alt="Spring Boot 4" />
+  <img src="https://img.shields.io/badge/Spring_Boot-4.1.2-6DB33F?style=flat-square&logo=springboot&logoColor=white" alt="Spring Boot 4.1.2" />
   <img src="https://img.shields.io/badge/PostgreSQL-17-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL 17" />
   <img src="https://img.shields.io/badge/Redis-7-DC382D?style=flat-square&logo=redis&logoColor=white" alt="Redis 7" />
-  <img src="https://img.shields.io/badge/Apache_Kafka-3.9_KRaft-231F20?style=flat-square&logo=apachekafka&logoColor=white" alt="Apache Kafka 3.9" />
-  <img src="https://img.shields.io/badge/Prometheus-Metrics-E6522C?style=flat-square&logo=prometheus&logoColor=white" alt="Prometheus" />
-  <img src="https://img.shields.io/badge/Grafana-Dashboards-F46800?style=flat-square&logo=grafana&logoColor=white" alt="Grafana" />
-  <img src="https://img.shields.io/badge/React-19_PWA-20232A?style=flat-square&logo=react&logoColor=61DAFB" alt="React 19 PWA" />
-  <img src="https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
-  <img src="https://img.shields.io/badge/Gemini-AI-8E75B2?style=flat-square&logo=googlegemini&logoColor=white" alt="Gemini AI" />
+  <img src="https://img.shields.io/badge/Kafka-3.9_KRaft-231F20?style=flat-square&logo=apachekafka&logoColor=white" alt="Kafka 3.9" />
+  <img src="https://img.shields.io/badge/Prometheus-Grafana-E6522C?style=flat-square&logo=prometheus&logoColor=white" alt="Prometheus and Grafana" />
+  <img src="https://img.shields.io/badge/AI-Google_Gemini-8E75B2?style=flat-square&logo=googlegemini&logoColor=white" alt="Gemini" />
 </p>
 
-[Product Requirements (PRD)](docs/PRD.md) · [System Architecture](docs/ARCHITECTURE.md) · [Database Schema](docs/DATABASE_SCHEMA.md) · [API Reference](docs/API_REFERENCE.md)
+[Product (PRD)](docs/PRD.md) · [Architecture](docs/ARCHITECTURE.md) · [API Reference](docs/API_REFERENCE.md) · [Database](docs/DATABASE_SCHEMA.md) · [Configuration](docs/CONFIGURATION.md) · [Deployment](docs/DEPLOYMENT.md) · [Testing](docs/TESTING.md) · [Roadmap](docs/ROADMAP.md)
 
 </div>
 
 ---
 
-## Why HireSphere?
+## Table of contents
 
-Modern hiring teams juggle 6–8 disconnected tools (job boards, spreadsheets, OA platforms, Zoom, DocuSign, drip-email tools, reference portals) while candidates get ghosted with zero feedback. **HireSphere** unifies the entire hiring lifecycle — from AI sourcing to post-hire onboarding — into a **Multi-Tenant Modular Monolith** backed by **Apache Kafka**, **Redis**, **Prometheus**, and **Grafana**:
-
-- **Ontology-Backed Matching & Hybrid Recommendations:** 51-node weighted **Skill Graph Ontology (`V51`)** (`IMPLIES`, `RELATED_TO`, `PREREQUISITE_OF`) powers both explainable skill scoring and a **4-signal Redis-cached Hybrid Job Recommendation Engine** (`<2ms` cache hits).
-- **Zero-PII AI Pipeline & Real-Time SSE Streaming:** Resume and transcript inputs are fenced via `UntrustedText` and PII-redacted before Gemini calls; protected by Circuit Breaker, Bulkhead, Caffeine cache, daily token budgets, deterministic fallbacks, and Java 21 Virtual-Thread SSE streaming.
-- **Full Assessment & Live Interview Suite:** Proctored Round 1 OA with **Anti-Cheat Telemetry & k-Shingle Jaccard Plagiarism Detection (`V52`)**, **Work-Sample Mini Projects with 4-Axis Rubric (`V53`)**, **Behavioral Work-Style Assessments (`V54`)**, peer-to-peer WebRTC (`hs-xxxx-xxxx`) + **self-hosted Java 21 / Python 3 / Web Worker JS code execution**, and `.vtt`/`.srt` **Interview Transcript AI Summaries (`V48`)**.
-- **Enterprise Multi-Tenancy, Event Bus & Live Observability:** Request-scoped `TenantContext` + `TenantGuard` + SLF4J MDC tracing, distributed Redis Lua rate limiting, RFC 6238 TOTP 2FA/MFA, HMAC-SHA256 signed webhooks, **Apache Kafka 3.9 KRaft** tenant-keyed event bus, **Employer SaaS Subscriptions & Quotas (`V55`)**, and **Micrometer → Prometheus → auto-provisioned Grafana** live dashboards.
+1. [Why HireSphere](#why-hiresphere)
+2. [Feature overview](#feature-overview)
+3. [Architecture at a glance](#architecture-at-a-glance)
+4. [Tech stack](#tech-stack)
+5. [Quick start](#quick-start)
+6. [Configuration](#configuration)
+7. [Project structure](#project-structure)
+8. [API & documentation](#api--documentation)
+9. [Testing](#testing)
+10. [Observability](#observability)
+11. [Security](#security)
+12. [Roadmap](#roadmap)
+13. [Contributing](#contributing)
+14. [License](#license)
 
 ---
 
-## Platform Capabilities
+## Why HireSphere
 
-| Portal | Capabilities |
+Hiring teams juggle job boards, spreadsheets, coding-test tools, video calls and e-sign tools, while candidates get little visibility or feedback. HireSphere covers the whole lifecycle in one place:
+
+```
+Post job → Discover & apply → Screen → Interview (live video + code) → Scorecards → Offer → Onboard
+```
+
+Design principles:
+
+- **Explainable over opaque** — matching uses a weighted skill ontology and returns a breakdown, not just a score.
+- **AI that degrades gracefully** — every AI feature has a deterministic fallback, output validators that reject invented facts, PII redaction, quotas and a circuit breaker.
+- **Modular monolith** — 53 cohesive packages with clear boundaries so hot spots can be extracted later.
+
+## Feature overview
+
+### Candidates
+| Area | Capabilities |
 | :--- | :--- |
-| **Public & External** | Installable **PWA** (Manifest, Offline Service Worker, Branded Boot Splash) · Public Job Board & Company Directory · **Interactive Skill Graph Explorer & Match Simulator (`/skill-graph`)** · **Branded Employer Career Microsites (`/careers/:slug`) & Verified Reviews (`V47`)** · **Passwordless Single-Use Reference Check Form (`/references/:token`, `V50`)** |
-| **Candidate** | **Hybrid Personalized Job Recommendations (Redis-Cached)** · Hybrid AI Semantic Job Search · **Job Detail Skill Graph Ontology Match** · Saved Job Alerts · 1-Click AI Resume Parser Auto-Fill · Per-Job AI Cover Letter & Tailoring · SSE Streaming AI Career Coach (`V41`) · Live Salary Insights (`PERCENTILE_CONT`) · Referral Code Claiming (`V42`) · **Proctored OA + Anti-Cheat Telemetry** · **Work-Sample Project Submissions (`V53`)** · **Behavioral Work-Style Assessments (`V54`)** · 5-Turn AI Mock Interview + **Delivery & Filler-Word Analytics** · Post-Hire Onboarding Checklist (`V44`–`V46`) · Digital Offer E-Sign · TOTP 2FA & GDPR Export |
-| **Recruiter & Team** | Kanban/List ATS with Stage-Separated Candidate Drawer (`Overview`, `Assessments`, `Offer & Closing`, `Interviews`, `Scorecards`, `AI Kit`, `Background`, `Chat`, `Timeline`) · **Skill Graph Match Breakdown** · **Anti-Cheat Integrity Score & Jaccard Plagiarism Alerts (`V52`)** · **Work-Sample AI Brief Drafter & 4-Axis Rubric (`V53`)** · **Behavioral 5-Axis Profile & Interview Probes (`V54`)** · WebRTC Live Rooms + Self-Hosted Code Sandbox · **Interview Transcript AI Debrief (`V48`)** · **Automated Outreach Sequences (`V49`)** · **5-Signal Offer Acceptance Predictor + What-If Simulator** · **Passwordless Reference Check Automation (`V50`)** · **Branded Career Page Builder (`V47`)** · **Multi-Tenant Security Posture** · **SaaS Billing & Plan Quotas (`V55`)** · Multi-Role Workspace RBAC · Signed Outbound Webhooks (`V40`) |
-| **Admin & SRE** | Company Verification · Live Feature Flags & Maintenance Banner · AI Health & Quota Telemetry · Redis Pub/Sub Monitor · Audit & Email Logs · **Prometheus (`/actuator/prometheus`) & Auto-Provisioned Grafana Production Dashboard** · **Apache Kafka KRaft Event Bus** |
+| Profile | Experience, education, projects, skills, resume upload, completeness score, visibility control, GitHub sync |
+| Discovery | Public job board with filters and facets, hybrid semantic + keyword search, saved jobs, job alerts, personalised recommendations (Redis-cached) |
+| Apply | Apply wizard with prefill, status timeline, withdraw, in-app messaging with recruiters |
+| AI tools | Resume → profile auto-fill (experience, education, projects, skills), per-job cover letter & tailoring, ATS resume scan, streaming Career Coach, 5-turn mock interview with delivery analytics, skill assessments & verified badges |
+| Assessments | Screening tests, work-sample projects, behavioural work-style assessment |
+| Post-offer | Offer review/accept, onboarding checklist with attachments |
+| Account | TOTP 2FA, Google/GitHub sign-in, notification preferences, GDPR data export, referrals |
 
----
+### Recruiters & hiring teams
+| Area | Capabilities |
+| :--- | :--- |
+| Company & jobs | Company verification workflow, job lifecycle (`DRAFT → PUBLISHED → CLOSED`), AI job-description generator, inclusive-language checker, salary insights |
+| ATS | Kanban/list pipeline, bulk actions, email templates, talent pool & re-engagement, candidate tags, applicant email visible to recruiters |
+| Evaluation | AI interview kit, scorecards, transcript → AI debrief, proctoring integrity score & similarity check, work-sample rubric, behavioural profile, applicant AI summary |
+| Interviewing | Scheduling with ICS invites, WebRTC rooms with signalling, shared code editor with a Java/Python runner (off by default in production; plug in an isolated runner — see [Configuration](docs/CONFIGURATION.md)) |
+| Offers & references | PDF offer letters, offer-acceptance predictor, passwordless reference checks, outreach sequences |
+| Brand | Career-page builder (`/careers/:slug`), verified company reviews |
+| Team & integrations | Workspace roles (`OWNER`, `HIRING_MANAGER`, `INTERVIEWER`), HMAC-signed webhooks, analytics |
+| Billing | Plans (Free / Pro / Enterprise), **active-job and team-seat quotas enforced**; paid plans are blocked in production until payments are enabled |
 
-## System Architecture
+### Administrators
+Company verification, user moderation, job & report moderation, audit log, email log, risk alerts, platform stats and trends, live feature flags and maintenance banner, AI health & quota telemetry, Redis and Kafka status.
+
+### Platform
+JWT auth with instant revocation (token versioning), refresh-token rotation, Redis sliding-window rate limits with an in-memory fallback, SSRF-checked webhooks, private-by-default metrics endpoint, security headers, SSE notifications via one-time tickets, Kafka event stream for application events, Prometheus metrics, Grafana dashboard, structured JSON logs with request correlation, pluggable file storage (local disk or PostgreSQL).
+
+## Architecture at a glance
 
 ```mermaid
-flowchart TB
-    subgraph Client["Frontend (React 19 PWA + TypeScript + TanStack Query v5)"]
-        UI["Public · Candidate · Recruiter · Interviewer · Admin Portals + WebRTC & JS Web Worker"]
+flowchart LR
+    FE["React PWA<br/>(separate repo)"] -->|REST + SSE| API
+    subgraph API["Spring Boot 4 · Java 21 (modular monolith)"]
+        direction TB
+        SEC["Security: JWT · MFA · OAuth2 · RBAC · rate limits"]
+        CORE["Core: jobs · ATS · assessments · interviews · offers"]
+        AI["AI engine: resilient client · validators · fallbacks"]
+        RT["Realtime: SSE hub · WebRTC signalling · code runner"]
     end
-
-    subgraph Backend["Spring Boot 4.1.2 Multi-Tenant Modular Monolith (Java 21)"]
-        SEC["Security & Tenancy (HS256 JWT · TOTP 2FA · OAuth2 · Redis Lua Rate Limiter · TenantContext & TenantGuard · RBAC)"]
-        CORE["Hiring Core (Jobs · ATS · Skill Graph · Hybrid Recs · Proctoring · Work-Sample · Behavioral · Offers & Predictor · Outreach · References · Subscriptions)"]
-        AI["AI Engine (ResilientAiClient · Virtual-Thread SSE Coach · Resume Parser · Transcript Debrief · Outreach Drafter · Closing Playbook · PII Redactor)"]
-        RT["Real-Time & Sandbox (SSE Hub · WebRTC Signaling · Self-Hosted Java 21 & Python 3 Runner)"]
-    end
-
-    subgraph Infra["Infrastructure & Observability (Docker Compose)"]
-        PG[("PostgreSQL 17 (Flyway V1–V55)")]
-        RD[("Redis 7 (Cache-Aside · Pub/Sub · Rate Limits · MFA/OAuth)")]
-        KF["Apache Kafka 3.9 KRaft (hiresphere.hiring.events)"]
-        OBS["Prometheus + Grafana (P95 Latency · JVM · HikariCP · Business Metrics)"]
-        MP["Mailpit SMTP"]
-        GM["Google Gemini API"]
-    end
-
-    UI -->|"REST + SSE"| SEC
-    SEC --> CORE & AI & RT
-    CORE --> PG
-    CORE <-->|"Cache-Aside / Lua"| RD
-    CORE -->|"Tenant-Keyed Events"| KF
-    RT <-->|"Cluster Fan-out"| RD
-    Backend -->|"/actuator/prometheus"| OBS
-    CORE -->|"Offers · Outreach · References"| MP
-    AI --> GM
+    API --> PG[(PostgreSQL 17)]
+    API <--> RD[(Redis 7)]
+    API --> KF[[Kafka 3.9]]
+    API --> GM[Gemini API]
+    API --> MAIL[SMTP / Brevo API]
+    PROM[Prometheus] -->|scrape| API
+    GRAF[Grafana] --> PROM
 ```
 
----
+Details, sequence diagrams and design decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Real Engineering Challenges Solved
+## Tech stack
 
-1. **Hibernate 7 `LazyInitializationException` on Live Room Join:** Added `@Transactional(readOnly = true)` to WebRTC ticket issuance so lazy `Interview.slots` expiry validation (`endsAt + 30m`) executes safely within one session.
-2. **Stateless OAuth2 + React 19 StrictMode Double-Exchange:** Replaced cookie-based `oauth2Login` with a Redis-backed 5-minute single-use CSRF `state` store + `POST /auth/oauth/exchange` and a `useRef` idempotency guard on the callback page.
-3. **Self-Hosted Code Execution Sandbox:** Replaced rate-limited third-party code APIs with browser **Web Workers** (JS, 3s kill-timer) and isolated container execution for **Java 21 & Python 3** (`-Xmx128m`, 5s timeout, 16KB output cap).
-4. **Atomic Distributed Rate Limiting & Pure RFC 6238 TOTP 2FA:** Built a single-script Redis ZSET sliding-window Lua limiter (zero TOCTOU races) and RFC 6238 TOTP 2FA with AES-256-GCM encrypted secrets, `last_used_step` replay defense, and SHA-256 backup codes.
-5. **Reliable Outbound Webhooks & Apache Kafka KRaft Event Bus:** Dispatched HMAC-SHA256 signed webhooks via `AFTER_COMMIT` with SSRF protection and exponential retries, alongside tenant-keyed **Apache Kafka 3.9 KRaft** event streaming (`hiresphere.hiring.events`) with Micrometer produce/consume counters.
-6. **Skill Graph Ontology (`V51`) & Redis-Cached Hybrid Recommendations:** Built a 51-node PostgreSQL weighted directed skill graph (`IMPLIES`, `RELATED_TO`, `PREREQUISITE_OF`) with O(1) alias resolution and 1-hop/2-hop traversal, feeding a 4-signal Hybrid Recommendation Engine with Redis Cache-Aside (`<2ms` hits) and live Prometheus hit/miss metrics.
-7. **Anti-Cheat Telemetry & k-Shingle Jaccard Plagiarism Engine (`V52`):** Captured timestamped browser proctoring signals (`TAB_SWITCH`, `PASTE_BURST`, `COPY_ATTEMPT`, `DEVTOOLS_OPEN`) into a weighted Integrity Score (`0–100`) paired with cross-candidate 4-gram Jaccard similarity detection across same-test submissions.
-8. **Privacy-Safe Offer Acceptance Predictor & Zero-Auth Reference Checks (`V50`):** Engineered a stateless 5-signal DB offer predictor (anonymized competing demand `COUNT(*)`) with What-If simulation, plus 256-bit single-use expiring magic links with least-privilege `POST /api/v1/public/references/*` security.
-9. **Multi-Tenant Hardening & Production Observability:** Enforced `ThreadLocal` `TenantContext` + `TenantGuard` + SLF4J `MDC` (`tenantId`, `userId`) + `X-Tenant-Scope` headers, paired with Micrometer histograms, Prometheus scraping, and an auto-provisioned Grafana dashboard.
+| Layer | Technology |
+| :--- | :--- |
+| Language / runtime | Java 21 (virtual threads), Maven wrapper |
+| Framework | Spring Boot 4.1.2 — Web MVC, Security (OAuth2 resource server), Data JPA / Hibernate 7, Validation, Actuator, Mail, Thymeleaf |
+| Data | PostgreSQL 17 + Flyway (V1–V57), Redis 7, Caffeine |
+| Messaging | Apache Kafka 3.9 (KRaft), Spring Kafka |
+| AI | Google Gemini (REST) incl. embeddings for semantic search |
+| Email | SMTP, or Brevo HTTP API when `BREVO_API_KEY` is set |
+| Documents | Apache PDFBox 3 (resume parsing, offer-letter PDFs) |
+| API docs | springdoc-openapi (Swagger UI) |
+| Ops | Docker / Compose, Prometheus, Grafana, GitHub Actions, Dependabot |
 
----
+## Quick start
 
-## Local Quickstart
+### Prerequisites
+Java 21, Docker 24+ with Compose v2, and optionally a Gemini API key.
+
+### Option A — everything in Docker
+```bash
+cp .env.example .env
+# edit .env: set JWT_SECRET (openssl rand -base64 48) and optionally GEMINI_API_KEY
+docker compose --profile app up -d --build
+```
+
+### Option B — dependencies in Docker, API from your IDE (recommended for development)
+```bash
+cp .env.example .env
+docker compose up -d postgres redis mailpit
+APP_REDIS_ENABLED=true ./mvnw spring-boot:run      # dev profile, port 8082
+```
+
+### Verify
+```bash
+curl -s http://localhost:8082/actuator/health      # {"status":"UP"}
+open  http://localhost:8082/swagger-ui.html
+```
+
+| Service | URL | Notes |
+| :--- | :--- | :--- |
+| API + Swagger UI | http://localhost:8082 | `SWAGGER_ENABLED=true` required outside `dev` |
+| Mailpit (captured email) | http://localhost:8025 | Verification & reset emails land here |
+| Prometheus | http://localhost:9090 | Scrapes `app:8080` (Docker profile `app`) |
+| Grafana | http://localhost:3001 | Local default credentials — change them |
+| Kafka (Docker network) | `kafka:9092` | Not reachable from the host without an extra listener |
+
+Compose publishes every port on `127.0.0.1` only; put a reverse proxy in front for remote access.
+
+**Create an admin:** set `ADMIN_EMAIL` and `ADMIN_PASSWORD` before first start; the seeder creates the account. Public signup cannot create admins.
+
+**First flow to try:** register a recruiter → create company → (admin approves) → publish job → register a candidate → apply → move stages as the recruiter.
+
+## Configuration
+
+Everything is environment-driven. The essentials:
+
+| Variable | Purpose | Default |
+| :--- | :--- | :--- |
+| `JWT_SECRET` | HS256 signing key, ≥ 32 bytes (**required in `prod`**) | dev-only value |
+| `DB_URL` / `DB_USER` / `DB_PASSWORD` | PostgreSQL | local Docker |
+| `APP_REDIS_ENABLED` | Redis Pub/Sub fan-out (rate limiting also needs Redis) | `false` (Compose sets `true`) |
+| `APP_KAFKA_ENABLED` | Kafka producer/consumer | `false` |
+| `AI_ENABLED`, `GEMINI_API_KEY`, `GEMINI_MODEL` | AI features | AI off |
+| `GOOGLE_CLIENT_ID/SECRET`, `GITHUB_CLIENT_ID/SECRET` | Social login | disabled |
+| `MAIL_*`, `BREVO_API_KEY`, `FRONTEND_URL` | Email delivery and link generation | Mailpit |
+| `CORS_ALLOWED_ORIGINS` | Allowed browser origins | `localhost:5173,3000` |
+| `STORAGE_TYPE`, `STORAGE_DIR` | `local` (disk) or `database` (PostgreSQL) | `local` |
+| `CODE_RUNNER_MODE`, `CODE_RUNNER_REMOTE_URL` | `disabled` / `local` / `remote` code runner | `local` in dev, `disabled` in prod |
+| `METRICS_TOKEN`, `APP_SECURITY_PUBLIC_METRICS` | Credentials for scraping `/actuator/prometheus` / open it for local stacks | closed |
+| `WEBHOOK_REQUIRE_HTTPS` | Only accept `https://` webhook targets | `true` in prod |
+
+Full reference: [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+
+## Project structure
+
+```
+hiresphere/
+├── src/main/java/com/hiresphere/
+│   ├── auth/ oauth/ user/            # identity, MFA, sessions
+│   ├── candidate/ application/ …     # candidate-facing domains
+│   ├── recruiter/ job/ team/ …       # employer-facing domains
+│   ├── ai/ match/ summary/ …         # AI engine and explainable matching
+│   ├── interview/ interviewroom/     # scheduling, WebRTC signalling, code runner
+│   ├── notification/ webhook/ events/# eventing & delivery
+│   ├── admin/ platform/ compliance/  # governance
+│   ├── config/ ratelimit/ tenant/    # cross-cutting
+│   └── common/                       # envelope, errors, storage, utils
+├── src/main/resources/
+│   ├── db/migration/                 # Flyway V1–V57
+│   ├── prompts/                      # versioned AI prompt templates
+│   └── templates/email/              # Thymeleaf email templates
+├── src/test/java/                    # 170 test files
+├── observability/                    # Prometheus + Grafana provisioning
+├── docs/                             # product, architecture, API, DB, ops docs
+├── docker-compose.yml  Dockerfile  .env.example
+└── .github/                          # CI + Dependabot
+```
+
+Each domain package follows `controller → service → repository → entity`, with DTO records at the edge.
+
+## API & documentation
+
+- **Interactive:** `/swagger-ui.html`, spec at `/v3/api-docs`.
+- **Reference:** [docs/API_REFERENCE.md](docs/API_REFERENCE.md) — conventions, auth, errors, SSE, webhooks and a catalogue of all **281** endpoints.
+- Success responses use `{ success, message, data, timestamp }`; errors use `{ status, error, message, path, fieldErrors, requestId, timestamp }`.
+
+| Document | Audience |
+| :--- | :--- |
+| [PRD](docs/PRD.md) | Product, stakeholders |
+| [Architecture](docs/ARCHITECTURE.md) | Engineers, reviewers |
+| [Database schema](docs/DATABASE_SCHEMA.md) | Engineers, DBAs |
+| [Configuration](docs/CONFIGURATION.md) · [Deployment](docs/DEPLOYMENT.md) | DevOps / SRE |
+| [Testing](docs/TESTING.md) · [Contributing](CONTRIBUTING.md) | Contributors |
+| [Security policy](SECURITY.md) | Security researchers, operators |
+| [Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md) | Everyone |
+
+## Testing
 
 ```bash
-# 1. Configure environment variables
-cp .env.example .env
-# Set JWT_SECRET, GEMINI_API_KEY, GOOGLE/GITHUB OAuth keys, SWAGGER_ENABLED=true
-
-# 2. Start PostgreSQL 17, Redis 7, Kafka 3.9 KRaft, Mailpit, Prometheus, Grafana & Spring Boot API
-docker compose --profile app up -d --build
-
-# 3. Start React 19 PWA Frontend (in frontend repository)
-npm install && npm run dev
+./mvnw test      # unit + slice tests
+./mvnw verify    # full build incl. integration tests
 ```
 
-| Service | Local URL |
-| :--- | :--- |
-| **Web Application (PWA)** | `http://localhost:5173` |
-| **REST API & Swagger UI** | `http://localhost:8082/swagger-ui.html` |
-| **Grafana Live Dashboard** | `http://localhost:3001` (`admin` / `admin`) |
-| **Prometheus Metrics** | `http://localhost:9090` |
-| **Mailpit Email Inbox** | `http://localhost:8025` |
-| **Apache Kafka (KRaft)** | `localhost:9092` |
+170 test files, with the deepest coverage in the AI layer, jobs, notifications, candidates and matching, plus focused suites for rate limiting, client-IP resolution, metrics access, webhook URL validation, tenant isolation, subscription quotas (jobs and seats) and the code runner. See [docs/TESTING.md](docs/TESTING.md) for strategy and targets.
+
+## Observability
+
+- Health: `/actuator/health` (liveness and readiness probes)
+- Metrics: `/actuator/prometheus` — HTTP latency histograms, JVM, HikariCP, AI circuit/bulkhead, business gauges, recommendation cache hit/miss, Kafka counters
+- Dashboard: Grafana "HireSphere Overview", auto-provisioned from `observability/`
+- Logs: ECS-format JSON in `prod`; every line carries `requestId`
+
+## Security
+
+Authentication uses short-lived JWTs with server-side revocation, optional TOTP 2FA, hashed single-use email/reset tokens and login lockout. Credential, AI and code-run endpoints are rate limited; webhooks are HMAC-signed and target URLs are validated against private network ranges; the metrics endpoint is private by default; code execution is disabled in production unless you connect an isolated runner. Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md), and follow the production checklist in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#3-production-hardening-checklist).
+
+## Roadmap
+
+Next milestones (full list in [docs/ROADMAP.md](docs/ROADMAP.md)):
+
+1. **Isolation & hardening** — bundled isolated runner service, separate management port, security-header tuning, broader integration tests.
+2. **Monetisation** — AI-credit quotas, Razorpay/Stripe billing.
+3. **Reliability** — transactional outbox, object storage, scheduler locking.
+4. **Growth** — calendar integrations, public API keys, SSO/SCIM, bias dashboard.
+
+## Contributing
+
+Contributions are welcome — please read [CONTRIBUTING.md](CONTRIBUTING.md) (branching, Conventional Commits, test expectations) first.
+
+## License
+
+No license file is present in the repository yet; until one is added, all rights are reserved by the author. Add a `LICENSE` (for example MIT or Apache-2.0) before accepting external contributions.
 
 ---
 
-## Engineering Roadmap
+<div align="center"><sub>Built by Rajnish</sub></div>
