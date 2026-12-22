@@ -1,97 +1,181 @@
-# HireSphere — System Architecture & Engineering Decisions
+# HireSphere — System Architecture
 
-## 1. Architectural Style: Modular Monolith Ready for Microservices
-
-HireSphere is structured as a **package-isolated Modular Monolith** in Spring Boot 4.1.2 (Java 21). Every business domain lives in its own top-level package under `com.hiresphere.*` with isolated entities, repositories, DTOs, services, and controllers, communicating across domains via explicit service interfaces or Spring `ApplicationEvent`s.
-
-### Domain Package Map
-
-| Domain Group | Packages | Responsibility |
-| :--- | :--- | :--- |
-| **Identity, Security & Guardrails** | `auth`, `auth.mfa`, `oauth`, `ratelimit`, `user`, `team` | Stateless JWT, Refresh Token rotation, RFC 6238 TOTP 2FA/MFA, Google/GitHub OAuth2, Distributed Redis Lua Rate Limiter, Company Workspace RBAC (`WorkspaceRbacInterceptor`) |
-| **Core Hiring & ATS** | `recruiter`, `job`, `job.salary`, `candidate`, `application`, `bulkops`, `talentpool`, `referral`, `offer`, `scorecard`, `feedback` | Companies, Jobs, SQL Salary Percentiles, Candidate 360° Profiles, ATS Lifecycle, Company-Scoped Referrals, Digital PDFBox Offers, Multi-round Scorecards, Bulk Email Templates, Talent Pool, Rejection Insights |
-| **Screening & Live Interviews** | `screening`, `assessment`, `interview`, `interviewroom` | Proctored Round 1 OA, Verified Skill Assessments, Slot Scheduler (`.ics`), WebRTC P2P Signaling (`hs-xxxx-xxxx` Room Codes) & Self-Hosted Code Runner |
-| **AI Intelligence** | `ai`, `ai.resume`, `ai.coach`, `match`, `resumescan`, `mockinterview`, `semantic`, `summary`, `job.jd`, `job.language` | Resilient Gemini Client, Resume Profile Parser, Per-Job Cover Letter & Resume Tailoring, Virtual-Thread SSE Career Coach, Hybrid Semantic Embeddings, ATS PDF Critic, Mock Interviewer, JD Writer, Bias Checker, Applicant Summarizer |
-| **Real-Time, Comms & Integrations** | `notification`, `realtime`, `messaging`, `jobalert`, `media`, `webhook` | SSE Hub, Redis Pub/Sub Fan-out, Application Chat, Saved Job Alerts, Persistent Media Storage, HMAC-SHA256 Signed Outbound Webhooks |
-| **Governance & Analytics** | `admin`, `analytics`, `platform`, `compliance`, `github`, `publicapi` | Admin Ops, Recruiter Analytics, Live Feature Flags, Spam/Duplicate Guard, GDPR Data Export, GitHub Sync |
+| | |
+| :--- | :--- |
+| **Version** | 3.0 · 19 Dec 2026 |
+| **Style** | Modular monolith, stateless REST + SSE, event-assisted |
+| **Runtime** | Java 21 (virtual threads) · Spring Boot 4.1.2 · PostgreSQL 17 · Redis 7 · Kafka 3.9 |
 
 ---
 
-## 2. Real-Time Synchronization & Horizontal Scaling (SSE + Redis Pub/Sub)
+## 1. Context
+
+```mermaid
+flowchart TB
+    C[Candidate browser] & R[Recruiter browser] & A[Admin browser] -->|HTTPS REST / SSE| API
+    EXT[Customer systems<br/>HRMS · Slack · Zapier] <-.signed webhooks.- API
+    subgraph Platform
+        API[HireSphere API<br/>Spring Boot]
+        PG[(PostgreSQL)]
+        RD[(Redis)]
+        KF[[Kafka]]
+        FS[(File storage<br/>local disk or PostgreSQL)]
+    end
+    API --> PG & RD & KF & FS
+    API -->|REST| GEM[Google Gemini]
+    API -->|OAuth2| GH[Google / GitHub]
+    API -->|SMTP or HTTP API| MAIL[Mail provider]
+    PROM[Prometheus] -->|/actuator/prometheus| API --> GRAF[Grafana]
+```
+
+The React PWA lives in a separate repository and talks only to the public REST/SSE surface.
+
+## 2. Logical architecture
+
+```mermaid
+flowchart TB
+    subgraph Edge["Edge / cross-cutting (config, ratelimit, tenant, common.web)"]
+        F1[RequestIdFilter] --> F2[CORS] --> F3[JWT resource server<br/>+ TokenVersionValidator] --> F4[RateLimitInterceptor] --> F5[WorkspaceRbacInterceptor] --> F6[TenantContextInterceptor]
+    end
+    Edge --> Controllers
+    subgraph Controllers["Controllers (88) — validation, DTO mapping"]
+    end
+    Controllers --> Services
+    subgraph Services["Domain services — transactions, rules, events"]
+        ID[auth · oauth · user · mfa]
+        CAND[candidate · application · saved/alerts]
+        EMP[recruiter · job · team · brand · bulkops · talentpool]
+        ASM[screening · proctoring · worksample · behavioral · assessment]
+        INT[interview · interviewroom · scorecard · summary]
+        OFF[offer · reference · onboarding · referral · outreach]
+        MATCH[match · skillgraph · recommendation · semantic]
+        AIM[ai · resumescan · mockinterview · coach]
+        ADM[admin · platform · compliance · analytics · subscription]
+    end
+    Services --> Repos[Spring Data JPA repositories] --> PG[(PostgreSQL)]
+    Services -->|ApplicationEventPublisher| EVT[Spring events]
+    EVT --> L1[Notification listeners] & L2[Webhook listener] & L3[Kafka bridge]
+```
+
+**Package convention** — each domain package contains `controller/`, `service/`, `repository/`, `entity/`, `dto/` (some flatter packages colocate files). Cross-package calls go through services, not other domains' repositories.
+
+## 3. Request lifecycle
+
+1. `RequestIdFilter` assigns/echoes `X-Request-Id` and sets MDC `requestId`.
+2. CORS (`CorsConfig`, origins from `CORS_ALLOWED_ORIGINS`).
+3. Spring Security validates the Bearer JWT (HS256, issuer, expiry); `TokenVersionValidator` compares claim `ver` with the user's current version (cached per node in Caffeine, so revocation may lag by the cache TTL on other nodes).
+4. `@PreAuthorize` role checks at controller level; services check ownership (`companyId`, `userId`).
+5. MVC interceptors: **rate limit** (annotation-driven policies backed by a Redis Lua sliding window), **workspace RBAC** (maps recruiter endpoints to `OWNER/HIRING_MANAGER/INTERVIEWER`), **tenant context** (sets `TenantContext`, MDC `tenantId`, `userId`).
+6. Controller → service (`@Transactional`) → repository.
+7. `GlobalExceptionHandler` maps exceptions and validation errors into the error envelope.
+
+## 4. Security architecture
+
+| Concern | Mechanism |
+| :--- | :--- |
+| Authentication | Password (BCrypt) → access JWT (15 min) + refresh token (7 days, rotation, stored hashed). Optional TOTP step-up. OAuth2 login via Google/GitHub with Redis-held `state`. |
+| Session revocation | `users.token_version` bumped on logout-all / password change / block → older JWTs fail validation. |
+| Authorization | Global role (`CANDIDATE/RECRUITER/ADMIN`) + workspace role + ownership checks + `ProfileAccessPolicy` for candidate data. |
+| Secrets at rest | MFA secrets AES-GCM encrypted; auth/reset tokens and backup codes stored as SHA-256 hashes; webhook secrets generated as `whsec_…`. |
+| Abuse control | Login lockout (DB), AI quotas (DB + in-memory), rate-limit policies (`AUTH`, `AI`, `CODE_EXEC`, `WRITE`) backed by a Redis Lua sliding window with an in-memory per-instance fallback, client address from the container (or a configured number of trusted proxy hops), `SpamGuardService`, plan quotas for active jobs and team seats. |
+| Outbound safety | `WebhookUrlValidator` resolves the host and rejects loopback, link-local, site-local, multicast, CGNAT, unique-local and `.local/.internal/.localhost` targets; applied on create/update and again at delivery; `https` required in production; redirects disabled; HMAC-signed payloads; timeouts. |
+| Code execution | Three modes (`CODE_RUNNER_MODE`): `disabled` (production default), `local` (development: per-run temp dir, stripped environment, source guard, `ulimit` CPU/file/memory limits, 5 s timeout, 16 KB output cap) and `remote` (delegates to an isolated Piston-compatible runner). All modes are `CODE_EXEC` rate limited. |
+| Operational endpoints | `/actuator/prometheus` and `/actuator/metrics` require the `ADMIN` role or Basic credentials (`metrics` / `METRICS_TOKEN`) via `MetricsAccessFilter`; health probes stay public. |
+| Response headers | `Strict-Transport-Security`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options`, `X-Frame-Options` via Spring Security. |
+| Untrusted input to LLM | `UntrustedText` fencing, `PiiRedactor`, schema-constrained JSON output, validators. |
+| Transport | TLS terminated at the reverse proxy; `server.forward-headers-strategy=native` in `prod`. |
+
+## 5. AI subsystem
+
+```mermaid
+flowchart LR
+    SVC[Feature service<br/>JD · Summary · Coach · Mock · Resume] --> PT[PromptTemplate<br/>resources/prompts/*.txt]
+    PT --> M[MeteredAiClient<br/>usage + metrics]
+    M --> RES[ResilientAiClient]
+    subgraph RES[ResilientAiClient]
+        direction LR
+        UL[AiUserLimiter] --> BH[AiBulkhead] --> CB[AiCircuitBreaker] --> RP[RetryPolicy<br/>backoff + total budget]
+    end
+    RES --> G[GeminiClient]
+    G --> LLM((Gemini))
+    SVC --> V[Validators<br/>InventedSkillCheck · ExplanationValidator · SummaryValidator]
+    V -- invalid / AI down --> FB[Deterministic template fallback]
+    SVC --> CA[(AiResultCache<br/>Caffeine 24h)]
+    M --> U[(ai_usage)]
+```
+
+Rules: (1) **facts first** — services build a fact sheet from the database and the model only rephrases/organises it; (2) **validate, then trust** — outputs mentioning unknown skills or numbers are discarded; (3) **fallback always** — a disabled client or open breaker still yields a useful template answer; (4) **budgeted** — per-user per-minute, per-user daily and global daily token caps; (5) **observable** — circuit state and bulkhead gauges in Prometheus.
+
+The resume parser extracts experience, education, projects (name, description, tech stack, URL; field aliases tolerated) and skills, always as a preview the candidate confirms.
+
+## 6. Matching, search and recommendations
+
+- **Skill graph** (`skill_nodes` 51, `skill_edges` 72): alias resolution → direct match 1.0, `IMPLIES` partial credit, `RELATED_TO`/`PREREQUISITE_OF` weighted by edge weight; the response lists matched / implied / missing skills (`MatchBreakdown`, `FitLabel`).
+- **Semantic search**: job embeddings (`job_embeddings`) generated via Gemini and blended with keyword score. Similarity is computed application-side; move to `pgvector` before very large catalogues.
+- **Recommendations** (`HybridRecommendationService`): multi-signal ranking over open jobs, cached per user in Redis (TTL 5 min, hit/miss counter), with a fallback to top open matches.
+
+## 7. Eventing & integrations
 
 ```mermaid
 sequenceDiagram
-    participant Cand as "Candidate Browser"
-    participant InstA as "HireSphere Instance A"
-    participant Redis as "Redis 7 Pub/Sub"
-    participant InstB as "HireSphere Instance B"
-    participant Rec as "Recruiter Browser"
-
-    Cand->>InstA: "POST /candidate/applications/{id}/offer/accept"
-    InstA->>InstA: "Update Offer=ACCEPTED & Application=HIRED"
-    InstA->>Redis: "PUBLISH hiresphere:sse:user:{recruiterId}"
-    Redis-->>InstA: "Deliver to subscribers"
-    Redis-->>InstB: "Deliver to subscribers"
-    InstB-->>Rec: "SSE Event (notification / sync)"
-    Rec->>Rec: "useRealtimeSync invalidates TanStack Query + dispatches hiresphere:realtime-sync"
+    participant S as Service (e.g. JobApplicationService)
+    participant E as Spring ApplicationEvent
+    participant N as Notification listeners
+    participant W as WebhookEventListener
+    participant K as HiringKafkaEventBridge
+    S->>E: publish ApplicationStatusChangedEvent (in tx)
+    E-->>N: AFTER_COMMIT → in-app + email
+    E-->>W: AFTER_COMMIT → create deliveries → async HTTP POST (HMAC)
+    E-->>K: AFTER_COMMIT → tenant-keyed JSON on hiresphere.hiring.events
 ```
 
-- **Why SSE over WebSockets for Notifications:** Notifications and query invalidations are unidirectional server-to-client pushes. SSE runs over standard HTTP/1.1 & HTTP/2, auto-reconnects natively, and avoids WebSocket sticky-session overhead.
-- **One-Time SSE Tickets:** Because browser `EventSource` cannot send custom `Authorization: Bearer` headers, clients request a short-lived one-time ticket (`StreamTicketService`) over authenticated REST before opening the SSE stream.
-- **Graceful Local Fallback:** `NotificationStreamHub` injects `ObjectProvider<SseClusterPublisher>` so local single-node dev works seamlessly even if Redis is offline.
+- **In-process events** drive side effects (`AFTER_COMMIT`); a crash between commit and listener can lose a side effect until a transactional outbox is added.
+- **Kafka**: `HiringKafkaEventBridge` publishes `APPLICATION_SUBMITTED` and `APPLICATION_STATUS_CHANGED`; `SubscriptionService` publishes subscription changes. The bundled consumer records counters (including `hiresphere_kafka_events_by_type_total{eventType}`) and the last 20 events (visible via `KafkaStatusController`). Other domain events (jobs, interviews, offers) are not yet streamed.
+- **Webhooks**: delivery rows persisted, retried at +1/+5/+15 min, signed `t=…,v1=HMAC`.
+- **SSE**: `NotificationStreamHub` keeps emitters per user; with `APP_REDIS_ENABLED=true`, events fan out across nodes via Redis Pub/Sub.
+- **Email**: SMTP via Spring Mail, or the Brevo HTTP API when `BREVO_API_KEY` is set (useful where outbound SMTP ports are blocked).
 
----
+## 8. Data & file storage
 
-## 3. Built-in WebRTC Video Room & Self-Hosted Code Sandbox
+See [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md). Principles: Flyway-only DDL, `ddl-auto=validate`, UTC timestamps, soft-delete on core entities, `BaseEntity` auditing, indexes for public search, unique constraints for idempotency.
 
-- **Signaling & Room Codes:** Uses authenticated REST (`POST /api/v1/interview-rooms/{roomKey}/signal`) + room-scoped SSE (`GET /api/v1/interview-rooms/{roomKey}/events`) accepting either numeric IDs or shareable room codes (`hs-xxxx-xxxx`) to exchange SDP offers/answers, ICE candidates, room-ended signals, and live collaborative code updates.
-- **Room Security:** `@Transactional(readOnly = true)` ticket issuance validates participant identity (`recruiterUserId` or `candidateUserId`), rejects `CANCELLED` and `COMPLETED` interviews, and enforces an automatic `endsAt + 30 minutes` room expiry window.
-- **Dual-Layer Sandboxed Code Execution:**
-    - **JavaScript:** Executed client-side inside an isolated Blob **Web Worker** with a 3-second infinite-loop termination timer.
-    - **Java 21 & Python 3:** Executed server-side inside the container (`eclipse-temurin:21-jdk-alpine` + `python3`) via `CodeExecutionController` using an isolated temporary directory (`Files.createTempDirectory`), `-Xmx128m` JVM heap cap, 5-second `Process.waitFor` kill timeout, 16KB output cap, and guaranteed `finally` directory cleanup.
+`FileStorageService` has two implementations selected by `app.storage.type`: `local` (disk volume) and `database` (`stored_files` table, `BYTEA`). Media assets (avatars, logos) can also carry their bytes in `media_assets.data`, which keeps uploads durable on hosts with ephemeral disks.
 
----
+## 9. Deployment topology
 
-## 4. AI Resilience, Zero-PII & Cost Governance
+```mermaid
+flowchart LR
+    U[Users] --> LB[Reverse proxy / LB<br/>TLS · HSTS · XFF overwrite]
+    LB --> A1[API replica 1] & A2[API replica N]
+    A1 & A2 --> PG[(PostgreSQL primary<br/>+ backups)]
+    A1 & A2 --> RD[(Redis)]
+    A1 & A2 --> KF[[Kafka]]
+    PROM[Prometheus] --> A1 & A2
+```
 
-Every Gemini call flows through `ResilientAiClient` and `MeteredAiClient`:
-1. **PII Redaction & Prompt-Injection Defense:** `PiiRedactor` strips emails, phone numbers, and personal identifiers from extracted PDF resumes before LLM prompts are built, and `UntrustedText.wrap(...)` isolates all user, resume, and JD text inside randomized boundaries.
-2. **Fault Tolerance:** Custom `AiCircuitBreaker` (5 failure threshold, 30s open window), `AiBulkhead` (max 4 concurrent calls, 2s acquire timeout), and `RetryPolicy` (exponential backoff).
-3. **Quota & Caching:** Per-user per-minute rate limits (`10 req/min`), daily token budgets (`50,000` user / `1,000,000` global), and `AiResultCache` (Caffeine 24h TTL) to eliminate redundant LLM calls.
-4. **Deterministic Fallbacks:** If Gemini is disabled or degraded, JD generation, applicant summaries, and semantic search fall back gracefully to structured templates or trigram/keyword ranking.
+Horizontal-scaling prerequisites: shared storage (`STORAGE_TYPE=database` or object storage), scheduler locking for `@Scheduled` jobs, Redis enabled (SSE fan-out and rate limiting), identical `JWT_SECRET` on every node.
 
----
+## 10. Observability design
 
-## 5. Defense-in-Depth Security (Rate Limiting, TOTP 2FA, OAuth2 & RBAC)
+| Signal | Implementation |
+| :--- | :--- |
+| Metrics | Micrometer → `/actuator/prometheus`; `http.server.requests` histograms; AI circuit/bulkhead gauges; `hiresphere_users_count`, `_jobs_published`, `_applications_count`, `_companies_verified`; `hiresphere_recommendation_cache_total{result}`; `hiresphere_kafka_events_{published,consumed}_total`; `hiresphere_kafka_events_by_type_total{eventType}` |
+| Logs | Console, ECS JSON in `prod`; MDC: `requestId`, `tenantId`, `userId` |
+| Health | `/actuator/health`, `/liveness`, `/readiness` |
+| Dashboards | `observability/grafana/provisioning/dashboards/hiresphere-overview.json` |
+| Next | Distributed tracing (OpenTelemetry), Alertmanager rules, pinned Prometheus/Grafana images |
 
-- **Distributed Redis Sliding-Window Rate Limiting (`com.hiresphere.ratelimit`):** Spring `HandlerInterceptor` reads `@RateLimit(RateLimitPolicy)` and executes a single atomic Redis Lua script (`ZREMRANGEBYSCORE` + `ZCARD` + `ZADD` + `PEXPIRE`) on a per-client ZSET, eliminating fixed-window boundary bursts and TOCTOU race conditions. Emits `Retry-After` and `X-RateLimit-*` headers and fails open gracefully if Redis is unavailable.
-- **Two-Factor Authentication / TOTP MFA (`com.hiresphere.auth.mfa`):** Pure Java RFC 6238 HMAC-SHA1 TOTP (`TotpGenerator`) with 30-second time slices, `±1` step clock-skew tolerance, constant-time `MessageDigest.isEqual` comparison, and `last_used_step` replay defense. TOTP secrets are encrypted at rest with **AES-256-GCM** (random 12-byte IV per record); 8 recovery backup codes are stored as **SHA-256** hashes; Gate 1 login issues a 5-minute Redis `mfaChallengeToken` (`MfaChallengeStore`) instead of JWTs until Gate 2 OTP verification succeeds.
-- **Stateless OAuth2 (`com.hiresphere.oauth`):** Avoids Spring Security `JSESSIONID` cookies by storing a 24-byte cryptographic `state` in Redis (5-minute TTL, single-use) and exchanging authorization codes server-to-server via `POST /api/v1/auth/oauth/exchange`. Never exposes JWTs in browser redirect URLs.
-- **Workspace RBAC (`WorkspaceRbacInterceptor`):** Intercepts mutating requests (`POST`, `PUT`, `PATCH`, `DELETE`) on `/api/v1/recruiter/jobs/**`, `/api/v1/recruiter/bulk/**`, `/api/v1/recruiter/applications/{id}/status`, and `/api/v1/recruiter/applications/{id}/offer/**`, rejecting `INTERVIEWER` accounts with `403 Forbidden` while permitting `GET` reads, Scorecards, AI Kit, and Video Room participation.
+## 11. Architecture decisions
 
----
+| # | Decision | Rationale | Trade-off |
+| :--- | :--- | :--- | :--- |
+| ADR-1 | Modular monolith | Fast iteration, one deployable, transactional consistency | Needs discipline to keep boundaries |
+| ADR-2 | Stateless JWT + token version | Simple scaling; instant revocation | One extra lookup per request (cached) |
+| ADR-3 | HS256 shared secret | Single service | Move to asymmetric keys before multi-service |
+| ADR-4 | AI behind `AiClient` with decorators | Swap providers, add resilience orthogonally | Slightly more indirection |
+| ADR-5 | Deterministic fallback for every AI feature | Product works without the LLM | Two code paths to test |
+| ADR-6 | Flyway + `validate` | Auditable schema history | No auto-DDL convenience |
+| ADR-7 | Spring events + Kafka bridge (no outbox yet) | Low complexity now | Side effects are at-most-once |
+| ADR-8 | Storage abstraction with local and database backends | Works on any host; durable option without extra services | Large files in PostgreSQL grow backups; object storage is the long-term answer |
 
-## 6. Event-Driven Outbound Webhooks (`com.hiresphere.webhook`)
-
-- **After-Commit Async Dispatch:** `WebhookEventListener` listens via `@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)` alongside offer/interview hooks so rolled-back DB transactions never emit ghost webhooks and slow third-party receivers never block user requests.
-- **HMAC-SHA256 Signing:** Every outbound HTTP POST carries `X-HireSphere-Event`, `X-HireSphere-Delivery`, and `X-HireSphere-Signature: t=<epochSeconds>,v1=<hmac_sha256(secret, epoch + "." + body)>`, enabling receivers to verify payload authenticity and reject stale replays.
-- **SSRF Guard & Backoff Retries:** Endpoint registration blocks `localhost`, `127.*`, `0.0.0.0`, `::1`, and `169.254.*` cloud metadata hosts. Failed deliveries (`non-2xx` or timeout) transition to `RETRYING` with exponential backoff (`1m → 5m → 15m`) picked up by a `@Scheduled(fixedDelay = 30_000)` worker using a PostgreSQL partial index.
-
----
-
-## 7. Real-Time AI Streaming & SQL Compensation Analytics (Track 2)
-
-- **SSE Token Streaming (`com.hiresphere.ai.coach`):** `CareerCoachStreamService` prepares the candidate profile + 10-turn sliding-window history inside a short `@Transactional` call, persists the `USER` message, and then spawns a **Java 21 Virtual Thread** (`Thread.startVirtualThread`) that consumes Gemini's `:streamGenerateContent?alt=sse` via `java.net.http.HttpClient` and forwards token chunks over Spring `SseEmitter` (`text/event-stream`). On completion, the full assistant reply is persisted to `career_coach_messages` (`V41`).
-- **Database-Native Percentile Analytics (`com.hiresphere.job.salary`):** `SalaryInsightsService` delegates annualization (`MONTH × 12`, `HOUR × 2000`, `YEAR × 1`) and exact `PERCENTILE_CONT(0.25 / 0.50 / 0.75)` aggregations directly to PostgreSQL via parameterized `JdbcTemplate` queries with zero N+1 overhead.
-- **Company-Scoped Referrals (`com.hiresphere.referral`):** Enforces recruiter company ownership via `jobRepository.findByIdAndCompanyId`, generates crypto-random `REF-XXXXXXXX` single-use codes, prevents self-referrals/self-claims, and batch-loads jobs and referrer profiles to avoid N+1 queries.
-
----
-
-## 8. Strangler Fig Microservices Extraction Roadmap
-
-Because all domains are already package-isolated and event-coupled (`JobPublishedEvent`, `ApplicationSubmittedEvent`, `ApplicationStatusChangedEvent`, `InAppNotificationCreatedEvent`), the planned distributed evolution follows 3 clean phases:
-
-1. **Phase 1 — Observability & Automated Integration Testing:** Micrometer + Prometheus + Grafana dashboards in `docker-compose.yml` and Testcontainers (real Postgres 17 + Redis 7) integration suites.
-2. **Phase 2 — Async Event Bus (Apache Kafka):** Replace in-process Spring events with Kafka topics (`job.published`, `application.stage.changed`, `screening.submitted`, `offer.responded`) with idempotent consumers and Dead-Letter Topics (DLT).
-3. **Phase 3 — 3-Service Split behind Spring Cloud Gateway:**
-    - **`core-hiring-service`** — Auth, TOTP MFA, OAuth2, Jobs, Salary Analytics, Referrals, Applications, Offers, Scorecards, Screening OA
+Recommended: move these into `docs/adr/NNNN-title.md` as they evolve.
