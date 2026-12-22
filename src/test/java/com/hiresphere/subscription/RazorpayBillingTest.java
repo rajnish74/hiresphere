@@ -41,9 +41,19 @@ class RazorpayBillingTest {
     void setUp() {
         verifier = new RazorpaySignatureVerifier();
         service = new RazorpayBillingService(
-                paymentRepo, webhookEventRepo, subscriptionService,
-                companyService, tenantGuard, verifier, JsonMapper.builder().build()
+                paymentRepo,
+                webhookEventRepo,
+                subscriptionService,
+                companyService,
+                null,
+                null,
+                null,
+                new com.hiresphere.subscription.service.InvoicePdfGenerator(),
+                tenantGuard,
+                verifier,
+                JsonMapper.builder().build()
         );
+
         ReflectionTestUtils.setField(service, "webhookSecret", "whsec_test_123");
     }
 

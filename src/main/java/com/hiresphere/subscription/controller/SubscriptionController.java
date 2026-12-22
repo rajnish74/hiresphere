@@ -9,10 +9,16 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @Tag(name = "Subscriptions & Billing", description = "Workspace SaaS plans, quota limits & test-mode billing")
 @RestController
@@ -55,4 +61,30 @@ public class SubscriptionController {
         return ApiResponse.ok(billingService.verifyAndActivate(Long.valueOf(jwt.getSubject()), request));
     }
 
+    @Operation(summary = "Record a failed checkout payment attempt and notify recruiter")
+    @PostMapping("/fail")
+    public ApiResponse<RazorpayBillingService.PaymentLedgerItem> failPayment(
+            @AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody RazorpayBillingService.FailPaymentRequest request) {
+        return ApiResponse.ok(billingService.markFailed(Long.valueOf(jwt.getSubject()), request));
+    }
+
+    @Operation(summary = "List all payment transactions & invoices for the recruiter's workspace")
+    @GetMapping("/payments")
+    public ApiResponse<List<RazorpayBillingService.PaymentLedgerItem>> listPayments(@AuthenticationPrincipal Jwt jwt) {
+        return ApiResponse.ok(billingService.listCompanyPayments(Long.valueOf(jwt.getSubject())));
+    }
+
+    @Operation(summary = "Download PDF invoice for a paid subscription transaction")
+    @GetMapping("/invoices/{paymentId}/pdf")
+    public ResponseEntity<byte[]> downloadInvoice(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable Long paymentId) {
+        var pdf = billingService.generateRecruiterInvoicePdf(Long.valueOf(jwt.getSubject()), paymentId);
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(pdf.filename()).build().toString())
+                .body(pdf.bytes());
+    }
 }

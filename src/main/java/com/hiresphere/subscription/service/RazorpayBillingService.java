@@ -2,6 +2,9 @@ package com.hiresphere.subscription.service;
 
 import com.hiresphere.common.exception.AppException;
 import com.hiresphere.common.exception.BadRequestException;
+import com.hiresphere.notification.service.EmailService;
+import com.hiresphere.recruiter.entity.Company;
+import com.hiresphere.recruiter.repository.CompanyRepository;
 import com.hiresphere.recruiter.service.CompanyService;
 import com.hiresphere.subscription.dto.SubscriptionOverviewDto;
 import com.hiresphere.subscription.entity.BillingPayment;
@@ -10,6 +13,8 @@ import com.hiresphere.subscription.entity.SubscriptionPlan;
 import com.hiresphere.subscription.repository.BillingPaymentRepository;
 import com.hiresphere.subscription.repository.BillingWebhookEventRepository;
 import com.hiresphere.tenant.TenantGuard;
+import com.hiresphere.user.entity.User;
+import com.hiresphere.user.repository.UserRepository;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -25,9 +30,12 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.text.NumberFormat;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -41,6 +49,10 @@ public class RazorpayBillingService {
     private final BillingWebhookEventRepository webhookEventRepo;
     private final SubscriptionService subscriptionService;
     private final CompanyService companyService;
+    private final CompanyRepository companyRepo;
+    private final UserRepository userRepo;
+    private final EmailService emailService;
+    private final InvoicePdfGenerator invoicePdfGenerator;
     private final TenantGuard tenantGuard;
     private final RazorpaySignatureVerifier verifier;
     private final JsonMapper jsonMapper;
@@ -76,6 +88,29 @@ public class RazorpayBillingService {
             @NotBlank String razorpaySignature
     ) {}
 
+    public record FailPaymentRequest(
+            @NotBlank String razorpayOrderId,
+            String reason
+    ) {}
+
+    public record PaymentLedgerItem(
+            Long id,
+            String invoiceNumber,
+            Long companyId,
+            String companyName,
+            String planCode,
+            String billingCycle,
+            long amountInr,
+            String currency,
+            String razorpayOrderId,
+            String razorpayPaymentId,
+            String status,
+            Instant createdAt,
+            Instant paidAt
+    ) {}
+
+    public record InvoicePdfResult(String filename, byte[] bytes) {}
+
     @Transactional
     public CreateOrderResponse createOrder(Long recruiterUserId, String idempotencyKey, CreateOrderRequest req) {
         var company = companyService.getOwnCompanySummary(recruiterUserId);
@@ -100,7 +135,6 @@ public class RazorpayBillingService {
                 ? "ord_" + UUID.randomUUID()
                 : idempotencyKey.trim();
 
-        // Idempotent replay: return existing order if same Idempotency-Key is retried
         var existing = paymentRepo.findByCompanyIdAndIdempotencyKey(company.id(), cleanKey);
         if (existing.isPresent()) {
             BillingPayment p = existing.get();
@@ -142,7 +176,6 @@ public class RazorpayBillingService {
             throw new AppException(HttpStatus.FORBIDDEN, "Order does not belong to your workspace.");
         }
 
-        // Idempotent: if already PAID, just return current overview
         if ("PAID".equals(payment.getStatus())) {
             return subscriptionService.getOverview(recruiterUserId);
         }
@@ -160,6 +193,90 @@ public class RazorpayBillingService {
     }
 
     @Transactional
+    public PaymentLedgerItem markFailed(Long recruiterUserId, FailPaymentRequest req) {
+        var company = companyService.getOwnCompanySummary(recruiterUserId);
+        tenantGuard.assertSameTenant(company.id(), "COMPANY_SUBSCRIPTION");
+
+        BillingPayment payment = paymentRepo.findByRazorpayOrderId(req.razorpayOrderId().trim())
+                .orElseThrow(() -> new BadRequestException("Unknown payment order."));
+
+        if (!payment.getCompanyId().equals(company.id())) {
+            throw new AppException(HttpStatus.FORBIDDEN, "Order does not belong to your workspace.");
+        }
+
+        if (!"PAID".equals(payment.getStatus()) && !"FAILED".equals(payment.getStatus())) {
+            payment.setStatus("FAILED");
+            paymentRepo.save(payment);
+            sendPaymentEmail(payment, false, req.reason());
+        }
+
+        return toLedgerItem(payment, company.name());
+    }
+
+    @Transactional(readOnly = true)
+    public List<PaymentLedgerItem> listCompanyPayments(Long recruiterUserId) {
+        var company = companyService.getOwnCompanySummary(recruiterUserId);
+        tenantGuard.assertSameTenant(company.id(), "COMPANY_SUBSCRIPTION");
+        return paymentRepo.findByCompanyIdOrderByCreatedAtDesc(company.id()).stream()
+                .map(p -> toLedgerItem(p, company.name()))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public InvoicePdfResult generateRecruiterInvoicePdf(Long recruiterUserId, Long paymentId) {
+        var company = companyService.getOwnCompanySummary(recruiterUserId);
+        tenantGuard.assertSameTenant(company.id(), "COMPANY_SUBSCRIPTION");
+
+        BillingPayment payment = paymentRepo.findByIdAndCompanyId(paymentId, company.id())
+                .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "Invoice not found."));
+
+        if (!"PAID".equals(payment.getStatus())) {
+            throw new BadRequestException("Invoice PDF is available only for PAID transactions.");
+        }
+
+        String email = userRepo.findById(payment.getActorUserId())
+                .map(User::getEmail)
+                .orElse("recruiter@hiresphere.local");
+
+        byte[] bytes = invoicePdfGenerator.generate(payment, company.name(), email);
+        return new InvoicePdfResult(invoicePdfGenerator.invoiceNumber(payment) + ".pdf", bytes);
+    }
+
+    @Transactional(readOnly = true)
+    public InvoicePdfResult generateAdminInvoicePdf(Long paymentId) {
+        BillingPayment payment = paymentRepo.findById(paymentId)
+                .orElseThrow(() -> new AppException(HttpStatus.NOT_FOUND, "Payment record not found."));
+
+        String companyName = companyRepo.findById(payment.getCompanyId())
+                .map(Company::getName)
+                .orElse("Company #" + payment.getCompanyId());
+        String email = userRepo.findById(payment.getActorUserId())
+                .map(User::getEmail)
+                .orElse("recruiter@hiresphere.local");
+
+        byte[] bytes = invoicePdfGenerator.generate(payment, companyName, email);
+        return new InvoicePdfResult(invoicePdfGenerator.invoiceNumber(payment) + ".pdf", bytes);
+    }
+
+    public PaymentLedgerItem toLedgerItem(BillingPayment p, String companyName) {
+        return new PaymentLedgerItem(
+                p.getId(),
+                invoicePdfGenerator != null ? invoicePdfGenerator.invoiceNumber(p) : "HS-INV-" + p.getId(),
+                p.getCompanyId(),
+                companyName,
+                p.getPlanCode(),
+                p.getBillingCycle(),
+                p.getAmountPaise() / 100L,
+                p.getCurrency(),
+                p.getRazorpayOrderId(),
+                p.getRazorpayPaymentId(),
+                p.getStatus(),
+                p.getCreatedAt(),
+                p.getPaidAt()
+        );
+    }
+
+    @Transactional
     public String handleWebhook(String rawBody, String signature, String eventId) {
         if (!verifier.verifyWebhookSignature(rawBody, signature, webhookSecret)) {
             throw new AppException(HttpStatus.UNAUTHORIZED, "Invalid Razorpay webhook signature.");
@@ -169,7 +286,6 @@ public class RazorpayBillingService {
                 ? verifier.hmacSha256Hex(rawBody, "evt")
                 : eventId.trim();
 
-        // Strict idempotency: ignore duplicate webhook deliveries
         if (webhookEventRepo.existsByEventId(cleanEventId)) {
             log.info("Ignoring duplicate Razorpay webhook event {}", cleanEventId);
             return "already_processed";
@@ -194,6 +310,14 @@ public class RazorpayBillingService {
                     markPaidAndActivate(p, paymentId.isEmpty() ? "wh_" + cleanEventId : paymentId);
                 }
             });
+        } else if ("payment.failed".equals(eventType) && !orderId.isEmpty()) {
+            paymentRepo.findByRazorpayOrderId(orderId).ifPresent(p -> {
+                if (!"PAID".equals(p.getStatus()) && !"FAILED".equals(p.getStatus())) {
+                    p.setStatus("FAILED");
+                    paymentRepo.save(p);
+                    sendPaymentEmail(p, false, "Gateway reported payment failure");
+                }
+            });
         }
 
         return "processed";
@@ -212,6 +336,57 @@ public class RazorpayBillingService {
                 payment.getBillingCycle(),
                 razorpayPaymentId
         );
+
+        sendPaymentEmail(payment, true, null);
+    }
+
+    private void sendPaymentEmail(BillingPayment payment, boolean paid, String failureReason) {
+        if (emailService == null || userRepo == null || companyRepo == null) {
+            return;
+        }
+        try {
+            User user = userRepo.findById(payment.getActorUserId()).orElse(null);
+            if (user == null || user.getEmail() == null || user.getEmail().isBlank()) {
+                return;
+            }
+            String companyName = companyRepo.findById(payment.getCompanyId())
+                    .map(Company::getName)
+                    .orElse("Your Workspace");
+            String invNo = invoicePdfGenerator != null
+                    ? invoicePdfGenerator.invoiceNumber(payment)
+                    : "HS-INV-" + payment.getId();
+            long amountInr = payment.getAmountPaise() / 100L;
+            String formattedAmount = "INR " + NumberFormat.getNumberInstance(Locale.US).format(amountInr);
+
+            Map<String, Object> model = new HashMap<>();
+            model.put("headerBg", paid ? "#4f46e5" : "#dc2626");
+            model.put("statusColor", paid ? "#15803d" : "#dc2626");
+            model.put("headline", paid ? "Payment Successful & Plan Activated" : "Payment Failed");
+            model.put("recipientName", user.getFullName() != null ? user.getFullName() : "Recruiter");
+            model.put("companyName", companyName);
+            model.put("invoiceNumber", invNo);
+            model.put("planLabel", payment.getPlanCode() + " (" + payment.getBillingCycle() + ")");
+            model.put("amountLabel", formattedAmount);
+            model.put("orderId", payment.getRazorpayOrderId());
+            model.put("paymentId", payment.getRazorpayPaymentId());
+            model.put("status", payment.getStatus());
+            model.put("summaryText", paid
+                    ? "Your payment for " + companyName + " is confirmed and your " + payment.getPlanCode() + " plan is now active."
+                    : "Your payment attempt for " + companyName + " did not go through"
+                    + (failureReason != null && !failureReason.isBlank() ? " (" + failureReason + ")" : "")
+                    + ". No real charge was applied.");
+            model.put("footerNote", paid
+                    ? "You can download your PDF invoice anytime from Recruiter Settings -> Billing."
+                    : "You can retry upgrading anytime from Recruiter Settings -> Billing.");
+
+            String subject = paid
+                    ? "HireSphere Invoice " + invNo + " — " + payment.getPlanCode() + " Plan Activated"
+                    : "HireSphere Payment Failed — Order " + payment.getRazorpayOrderId();
+
+            emailService.send(user.getEmail(), subject, "billing-payment", model);
+        } catch (Exception e) {
+            log.warn("Could not send billing email for order {}: {}", payment.getRazorpayOrderId(), e.getMessage());
+        }
     }
 
     private boolean isSimulated() {
