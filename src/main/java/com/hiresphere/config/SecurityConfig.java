@@ -146,6 +146,8 @@ public class SecurityConfig {
                                     HttpMethod.GET,
                                     "/api/v1/public/**"
                             ).permitAll()
+                            .requestMatchers(HttpMethod.POST, "/api/v1/public/analytics/track").permitAll()
+
 
                             .requestMatchers(
                                     HttpMethod.POST,
