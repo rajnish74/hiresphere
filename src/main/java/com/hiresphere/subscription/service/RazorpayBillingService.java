@@ -33,6 +33,7 @@ import java.nio.charset.StandardCharsets;
 import java.text.NumberFormat;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
@@ -79,8 +80,11 @@ public class RazorpayBillingService {
             String keyId,
             String planCode,
             String billingCycle,
-            boolean simulatedTestMode
+            boolean simulatedTestMode,
+            boolean alreadyCovered,
+            long creditAppliedPaise
     ) {}
+
 
     public record VerifyPaymentRequest(
             @NotBlank String razorpayOrderId,
@@ -131,6 +135,26 @@ public class RazorpayBillingService {
             throw new BadRequestException("Billing cycle must be MONTHLY or YEARLY.");
         }
 
+        long fullAmountPaise = plan.priceFor(cycle) * 100L;
+        long activeCreditPaise = computeActivePaidCreditPaise(company.id());
+        long creditAppliedPaise = Math.min(activeCreditPaise, fullAmountPaise);
+        long payablePaise = Math.max(0L, fullAmountPaise - creditAppliedPaise);
+
+        // Already paid for this tier (or higher) in the current active cycle -> restore at Rs 0!
+        if (payablePaise == 0L) {
+            subscriptionService.activatePaidPlan(
+                    company.id(),
+                    recruiterUserId,
+                    plan,
+                    cycle,
+                    "active_cycle_credit"
+            );
+            return new CreateOrderResponse(
+                    "credit_restored", 0L, "INR", keyId, plan.name(), cycle,
+                    isSimulated(), true, creditAppliedPaise
+            );
+        }
+
         String cleanKey = (idempotencyKey == null || idempotencyKey.isBlank())
                 ? "ord_" + UUID.randomUUID()
                 : idempotencyKey.trim();
@@ -140,14 +164,13 @@ public class RazorpayBillingService {
             BillingPayment p = existing.get();
             return new CreateOrderResponse(
                     p.getRazorpayOrderId(), p.getAmountPaise(), p.getCurrency(),
-                    keyId, p.getPlanCode(), p.getBillingCycle(), isSimulated()
+                    keyId, p.getPlanCode(), p.getBillingCycle(), isSimulated(), false, creditAppliedPaise
             );
         }
 
-        long amountPaise = plan.priceFor(cycle) * 100L;
         String orderId = isSimulated()
                 ? "order_test_" + UUID.randomUUID().toString().replace("-", "").substring(0, 14)
-                : createRemoteRazorpayOrder(amountPaise, cleanKey, company.id(), plan.name(), cycle);
+                : createRemoteRazorpayOrder(payablePaise, cleanKey, company.id(), plan.name(), cycle);
 
         BillingPayment payment = new BillingPayment();
         payment.setCompanyId(company.id());
@@ -155,13 +178,28 @@ public class RazorpayBillingService {
         payment.setIdempotencyKey(cleanKey);
         payment.setPlanCode(plan.name());
         payment.setBillingCycle(cycle);
-        payment.setAmountPaise(amountPaise);
+        payment.setAmountPaise(payablePaise);
         payment.setCurrency("INR");
         payment.setRazorpayOrderId(orderId);
         payment.setStatus("CREATED");
         paymentRepo.save(payment);
 
-        return new CreateOrderResponse(orderId, amountPaise, "INR", keyId, plan.name(), cycle, isSimulated());
+        return new CreateOrderResponse(
+                orderId, payablePaise, "INR", keyId, plan.name(), cycle,
+                isSimulated(), false, creditAppliedPaise
+        );
+    }
+
+    private long computeActivePaidCreditPaise(Long companyId) {
+        Instant now = Instant.now();
+        return paymentRepo.findByCompanyIdOrderByCreatedAtDesc(companyId).stream()
+                .filter(p -> "PAID".equals(p.getStatus()) && p.getPaidAt() != null)
+                .filter(p -> {
+                    long windowDays = "YEARLY".equalsIgnoreCase(p.getBillingCycle()) ? 365L : 30L;
+                    return p.getPaidAt().plus(windowDays, ChronoUnit.DAYS).isAfter(now);
+                })
+                .mapToLong(BillingPayment::getAmountPaise)
+                .sum();
     }
 
     @Transactional
