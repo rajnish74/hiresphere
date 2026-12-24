@@ -22,8 +22,9 @@ public class ProductAnalyticsService {
 
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
     private static final Set<String> ALLOWED_EVENTS = Set.of(
-            "PAGE_VIEW", "JOB_VIEW", "APPLY_SUBMIT", "SIGNUP", "LOGIN", "PLAN_UPGRADE"
+            "PAGE_VIEW", "JOB_VIEW", "APPLY_START", "APPLY_SUBMIT", "SIGNUP", "LOGIN", "PLAN_UPGRADE"
     );
+
     private static final Set<String> ALLOWED_DEVICES = Set.of("DESKTOP", "MOBILE", "TABLET");
 
     private final JdbcTemplate jdbc;
@@ -216,6 +217,11 @@ public class ProductAnalyticsService {
                 FROM analytics_events
                 WHERE created_at >= ? AND (event_type = 'JOB_VIEW' OR path ~ '^/jobs/[0-9]+')
                 """, ts);
+        long startedApply = queryLong("""
+                SELECT COUNT(DISTINCT visitor_id)
+                FROM analytics_events
+                WHERE created_at >= ? AND (event_type = 'APPLY_START' OR path ~ '^/jobs/[0-9]+/apply')
+                """, ts);
         long applied = queryLong("""
                 SELECT COUNT(DISTINCT visitor_id)
                 FROM analytics_events
@@ -226,6 +232,7 @@ public class ProductAnalyticsService {
         return List.of(
                 new FunnelStep("Browsed Jobs (/jobs)", visitedJobs, base > 0 ? pct(visitedJobs, base) : 0.0),
                 new FunnelStep("Viewed Job Details", viewedDetail, base > 0 ? pct(viewedDetail, base) : 0.0),
+                new FunnelStep("Started Apply Form", startedApply, base > 0 ? pct(startedApply, base) : 0.0),
                 new FunnelStep("Submitted Application", applied, base > 0 ? pct(applied, base) : 0.0)
         );
     }
