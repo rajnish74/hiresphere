@@ -35,6 +35,8 @@ public class PublicJobController {
             @RequestParam(required = false) List<JobType> jobType,
             @RequestParam(required = false) List<WorkMode> workMode,
             @RequestParam(required = false) Integer experience,
+            @RequestParam(required = false) Integer minExperience,
+            @RequestParam(required = false) Integer maxExperience,
             @RequestParam(required = false) BigDecimal minSalary,
             @RequestParam(required = false) List<String> skills,
             @RequestParam(required = false) Integer postedWithinDays,
@@ -44,7 +46,7 @@ public class PublicJobController {
             @RequestParam(defaultValue = "20") int size) {
 
         JobSearchCriteria criteria = new JobSearchCriteria(q, location, jobType, workMode, experience,
-                minSalary, skills, sort, postedWithinDays, companyId);
+                minExperience, maxExperience, minSalary, skills, sort, postedWithinDays, companyId);
         return ApiResponse.ok(publicJobService.search(criteria, page, size));
     }
 
@@ -57,13 +59,15 @@ public class PublicJobController {
             @RequestParam(required = false) List<JobType> jobType,
             @RequestParam(required = false) List<WorkMode> workMode,
             @RequestParam(required = false) Integer experience,
+            @RequestParam(required = false) Integer minExperience,
+            @RequestParam(required = false) Integer maxExperience,
             @RequestParam(required = false) BigDecimal minSalary,
             @RequestParam(required = false) List<String> skills,
             @RequestParam(required = false) Integer postedWithinDays,
             @RequestParam(required = false) Long companyId) {
 
         JobSearchCriteria criteria = new JobSearchCriteria(q, location, jobType, workMode, experience,
-                minSalary, skills, null, postedWithinDays, companyId);
+                minExperience, maxExperience, minSalary, skills, null, postedWithinDays, companyId);
         return ApiResponse.ok(publicJobService.facets(criteria));
     }
 

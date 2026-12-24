@@ -35,7 +35,6 @@ public final class JobSpecifications {
         return (root, query, cb) -> root.get("id").in(ids);
     }
 
-
     public static Predicate visiblePredicate(From<?, Job> root, AbstractQuery<?> query,
                                              CriteriaBuilder cb, Instant now) {
         Subquery<Long> approvedCompany = query.subquery(Long.class);
@@ -53,7 +52,6 @@ public final class JobSpecifications {
     }
 
     public static Specification<Job> hasId(Long id) {
-
         return (root, query, cb) -> cb.equal(root.get("id"), id);
     }
 
@@ -81,10 +79,28 @@ public final class JobSpecifications {
         if (c.workModes() != null && !c.workModes().isEmpty()) {
             spec = spec.and((root, query, cb) -> root.get("workMode").in(c.workModes()));
         }
-        if (c.experience() != null) {
+
+        // Strict experience range filtering
+        if (c.minExperience() != null || c.maxExperience() != null) {
+            if (c.minExperience() != null) {
+                spec = spec.and((root, query, cb) ->
+                        cb.greaterThanOrEqualTo(root.<Integer>get("minExperienceYears"), c.minExperience()));
+            }
+            if (c.maxExperience() != null) {
+                spec = spec.and((root, query, cb) -> cb.and(
+                        cb.lessThanOrEqualTo(root.<Integer>get("minExperienceYears"), c.maxExperience()),
+                        cb.or(
+                                cb.isNull(root.get("maxExperienceYears")),
+                                cb.lessThanOrEqualTo(root.<Integer>get("maxExperienceYears"), c.maxExperience())
+                        )
+                ));
+            }
+        } else if (c.experience() != null) {
+            // Backward-compatible fallback for legacy ?experience= callers
             spec = spec.and((root, query, cb) ->
                     cb.lessThanOrEqualTo(root.<Integer>get("minExperienceYears"), c.experience()));
         }
+
         if (c.minSalary() != null) {
             spec = spec.and((root, query, cb) ->
                     cb.greaterThanOrEqualTo(root.<BigDecimal>get("salaryMaxAnnual"), c.minSalary()));

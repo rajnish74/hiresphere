@@ -12,6 +12,8 @@ public record JobSearchCriteria(
         List<JobType> jobTypes,
         List<WorkMode> workModes,
         Integer experience,
+        Integer minExperience,
+        Integer maxExperience,
         BigDecimal minSalary,
         List<String> skills,
         JobSort sort,
@@ -20,22 +22,30 @@ public record JobSearchCriteria(
 
     public JobSearchCriteria(String keyword, String location, List<JobType> jobTypes, List<WorkMode> workModes,
                              Integer experience, BigDecimal minSalary, List<String> skills, JobSort sort,
+                             Integer postedWithinDays, Long companyId) {
+        this(keyword, location, jobTypes, workModes, experience, null, null, minSalary, skills, sort,
+                postedWithinDays, companyId);
+    }
+
+    public JobSearchCriteria(String keyword, String location, List<JobType> jobTypes, List<WorkMode> workModes,
+                             Integer experience, BigDecimal minSalary, List<String> skills, JobSort sort,
                              Integer postedWithinDays) {
-        this(keyword, location, jobTypes, workModes, experience, minSalary, skills, sort, postedWithinDays, null);
+        this(keyword, location, jobTypes, workModes, experience, null, null, minSalary, skills, sort,
+                postedWithinDays, null);
     }
 
     public JobSearchCriteria(String keyword, String location, List<JobType> jobTypes, List<WorkMode> workModes,
                              Integer experience, BigDecimal minSalary, List<String> skills, JobSort sort) {
-        this(keyword, location, jobTypes, workModes, experience, minSalary, skills, sort, null, null);
+        this(keyword, location, jobTypes, workModes, experience, null, null, minSalary, skills, sort, null, null);
     }
 
     public JobSearchCriteria withoutJobTypes() {
-        return new JobSearchCriteria(keyword, location, null, workModes, experience, minSalary, skills, sort,
-                postedWithinDays, companyId);
+        return new JobSearchCriteria(keyword, location, null, workModes, experience, minExperience, maxExperience,
+                minSalary, skills, sort, postedWithinDays, companyId);
     }
 
     public JobSearchCriteria withoutWorkModes() {
-        return new JobSearchCriteria(keyword, location, jobTypes, null, experience, minSalary, skills, sort,
-                postedWithinDays, companyId);
+        return new JobSearchCriteria(keyword, location, jobTypes, null, experience, minExperience, maxExperience,
+                minSalary, skills, sort, postedWithinDays, companyId);
     }
 }
