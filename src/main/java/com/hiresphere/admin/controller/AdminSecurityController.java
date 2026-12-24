@@ -1,5 +1,8 @@
 package com.hiresphere.admin.controller;
 
+import com.hiresphere.admin.entity.AuditAction;
+import com.hiresphere.admin.entity.AuditTargetType;
+import com.hiresphere.admin.service.AuditService;
 import com.hiresphere.auth.service.RefreshTokenService;
 import com.hiresphere.common.dto.ApiResponse;
 import com.hiresphere.common.exception.AppException;
@@ -29,6 +32,7 @@ public class AdminSecurityController {
     private final UserRepository userRepo;
     private final RefreshTokenService refreshTokenService;
     private final ApplicationEventPublisher eventPublisher;
+    private final AuditService auditService;
     private final JdbcTemplate jdbc;
 
     public record SecuritySummary(
@@ -79,6 +83,14 @@ public class AdminSecurityController {
         userRepo.save(user);
         refreshTokenService.revokeAllForUser(userId);
         eventPublisher.publishEvent(new SessionsInvalidatedEvent(userId));
+
+        auditService.record(
+                adminId,
+                AuditAction.USER_FORCE_LOGOUT,
+                AuditTargetType.USER,
+                user.getId(),
+                "Revoked all active sessions for " + user.getEmail() + " (tokenVersion=" + user.getTokenVersion() + ")"
+        );
 
         return ApiResponse.ok(
                 "All active sessions revoked for " + user.getEmail(),

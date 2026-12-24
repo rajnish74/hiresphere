@@ -4,5 +4,6 @@ public enum AuditTargetType {
     USER,
     COMPANY,
     JOB,
-    JOB_REPORT
+    JOB_REPORT,
+    PLATFORM
 }

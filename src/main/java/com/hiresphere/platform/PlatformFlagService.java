@@ -1,5 +1,8 @@
 package com.hiresphere.platform;
 
+import com.hiresphere.admin.entity.AuditAction;
+import com.hiresphere.admin.entity.AuditTargetType;
+import com.hiresphere.admin.service.AuditService;
 import com.hiresphere.common.exception.AppException;
 import com.hiresphere.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -18,6 +21,7 @@ public class PlatformFlagService {
 
     private final PlatformFeatureFlagRepository repository;
     private final UserRepository userRepository;
+    private final AuditService auditService;
     private final Map<String, PlatformFeatureFlag> cache = new ConcurrentHashMap<>();
 
     @Transactional(readOnly = true)
@@ -84,6 +88,11 @@ public class PlatformFlagService {
 
         PlatformFeatureFlag saved = repository.save(flag);
         cache.put(saved.getFlagKey(), saved);
+
+        String details = saved.getFlagKey() + " -> " + (saved.isEnabled() ? "ENABLED" : "DISABLED")
+                + (saved.getPayloadText() != null ? " | " + saved.getPayloadText() : "");
+        auditService.record(adminUserId, AuditAction.FEATURE_FLAG_UPDATED, AuditTargetType.PLATFORM, 0L, details);
+
         return PlatformFlagDtos.FlagItem.from(saved);
     }
 }
