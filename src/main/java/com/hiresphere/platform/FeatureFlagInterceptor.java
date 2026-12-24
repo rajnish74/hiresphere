@@ -23,7 +23,17 @@ public class FeatureFlagInterceptor implements HandlerInterceptor {
             return true;
         }
 
-        if (path.startsWith("/api/v1/candidates/me/resume-ats")) {
+        // Emergency operational kill-switches
+        if ("/api/v1/auth/register".equals(path)) {
+            flagService.requireEnabled("REGISTRATION_ENABLED", "New user registration");
+        } else if ("/api/v1/recruiter/jobs".equals(path)
+                || (path.startsWith("/api/v1/recruiter/jobs/") && path.endsWith("/publish"))) {
+            flagService.requireEnabled("JOB_POSTING_ENABLED", "New job posting");
+        } else if ("/api/v1/recruiter/subscription/orders".equals(path)) {
+            flagService.requireEnabled("BILLING_CHECKOUT_ENABLED", "Subscription checkout");
+        }
+        // AI feature kill-switches
+        else if (path.startsWith("/api/v1/candidates/me/resume-ats")) {
             flagService.requireEnabled("AI_RESUME_SCAN", "ATS Resume PDF Critic");
         } else if (path.startsWith("/api/v1/candidates/me/mock-interviews")) {
             flagService.requireEnabled("AI_MOCK_INTERVIEW", "AI Mock Interview Room");
