@@ -51,6 +51,15 @@ public class PlatformFlagService {
         return flag == null || flag.isEnabled();
     }
 
+    public void requireEnabled(String flagKey, String featureLabel) {
+        if (!isEnabled(flagKey)) {
+            throw new AppException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    featureLabel + " is temporarily disabled by platform administrators."
+            );
+        }
+    }
+
     @Transactional
     public PlatformFlagDtos.FlagItem update(
             Long adminUserId,
