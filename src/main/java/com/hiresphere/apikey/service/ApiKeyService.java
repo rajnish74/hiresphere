@@ -8,8 +8,6 @@ import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.support.GeneratedKeyHolder;
-import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,8 +15,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
-import java.sql.PreparedStatement;
-import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.HexFormat;
@@ -105,25 +101,14 @@ public class ApiKeyService {
         String hash = sha256Hex(rawKey);
         String scopesCsv = String.join(",", cleanScopes);
 
-        KeyHolder kh = new GeneratedKeyHolder();
-        final String finalName = cleanName;
-        jdbc.update(con -> {
-            PreparedStatement ps = con.prepareStatement("""
-                    INSERT INTO company_api_keys (company_id, created_by, name, key_prefix, key_hash, scopes)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    """, Statement.RETURN_GENERATED_KEYS);
-            ps.setLong(1, company.id());
-            ps.setLong(2, recruiterUserId);
-            ps.setString(3, finalName);
-            ps.setString(4, prefix);
-            ps.setString(5, hash);
-            ps.setString(6, scopesCsv);
-            return ps;
-        }, kh);
+        Long id = jdbc.queryForObject("""
+                INSERT INTO company_api_keys (company_id, created_by, name, key_prefix, key_hash, scopes)
+                VALUES (?, ?, ?, ?, ?, ?)
+                RETURNING id
+                """, Long.class, company.id(), recruiterUserId, cleanName, prefix, hash, scopesCsv);
 
-        Long id = kh.getKey() != null ? kh.getKey().longValue() : 0L;
         ApiKeySummary summary = new ApiKeySummary(
-                id, cleanName, prefix, List.copyOf(cleanScopes), 0L, null, null, Instant.now()
+                id != null ? id : 0L, cleanName, prefix, List.copyOf(cleanScopes), 0L, null, null, Instant.now()
         );
         return new CreatedApiKeyResponse(summary, rawKey);
     }
