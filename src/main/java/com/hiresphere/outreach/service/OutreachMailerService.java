@@ -41,17 +41,48 @@ public class OutreachMailerService {
     private String toCleanHtml(String plainBody, String companyName, String replyToken) {
         String escaped = HtmlUtils.htmlEscape(plainBody == null ? "" : plainBody);
         String paragraphs = escaped.replace("\r\n", "\n").replace("\n", "<br/>");
-        String replyButton = (replyToken == null || replyToken.isBlank()) ? "" : """
-                <p style="margin:22px 0 8px;">
-                  <a href="%s/outreach/reply/%s"
-                     style="display:inline-block;background-color:#4f46e5;color:#ffffff;padding:11px 22px;text-decoration:none;border-radius:10px;font-weight:700;font-size:13px;">
-                    Reply to Recruiter &rarr;
-                  </a>
-                </p>
-                <p style="margin:0;font-size:12px;color:#64748b;">
-                  Click above to send your response directly to the hiring team&rsquo;s HireSphere dashboard.
-                </p>
-                """.formatted(frontendBaseUrl.replaceAll("/+$", ""), replyToken);
+        String baseUrl = frontendBaseUrl.replaceAll("/+$", "");
+
+        String quickActions = (replyToken == null || replyToken.isBlank()) ? "" : """
+                <div style="margin:24px 0 8px;padding-top:16px;border-top:1px solid #e2e8f0;">
+                  <div style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#64748b;margin-bottom:10px;">
+                    Quick One-Click Reply
+                  </div>
+                  <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                    <tr>
+                      <td style="padding:0 8px 8px 0;">
+                        <a href="%s/outreach/reply/%s?quick=INTERESTED"
+                           style="display:inline-block;background-color:#059669;color:#ffffff;padding:9px 14px;text-decoration:none;border-radius:8px;font-weight:700;font-size:12px;">
+                          &#10003; Yes, I&rsquo;m Interested
+                        </a>
+                      </td>
+                      <td style="padding:0 8px 8px 0;">
+                        <a href="%s/outreach/reply/%s?quick=DETAILS"
+                           style="display:inline-block;background-color:#4f46e5;color:#ffffff;padding:9px 14px;text-decoration:none;border-radius:8px;font-weight:700;font-size:12px;">
+                          Share CTC &amp; Details
+                        </a>
+                      </td>
+                      <td style="padding:0 0 8px 0;">
+                        <a href="%s/outreach/reply/%s?quick=NOT_NOW"
+                           style="display:inline-block;background-color:#f1f5f9;color:#475569;border:1px solid #cbd5e1;padding:8px 13px;text-decoration:none;border-radius:8px;font-weight:700;font-size:12px;">
+                          Not Looking Now
+                        </a>
+                      </td>
+                    </tr>
+                  </table>
+                  <p style="margin:8px 0 0;font-size:12px;color:#64748b;">
+                    Prefer a custom message?
+                    <a href="%s/outreach/reply/%s" style="color:#4f46e5;font-weight:700;text-decoration:none;">
+                      Write a custom reply &rarr;
+                    </a>
+                  </p>
+                </div>
+                """.formatted(
+                baseUrl, replyToken,
+                baseUrl, replyToken,
+                baseUrl, replyToken,
+                baseUrl, replyToken
+        );
 
         return """
                 <div style="margin:0;padding:24px 12px;background-color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#0f172a;">
@@ -68,6 +99,6 @@ public class OutreachMailerService {
                     </div>
                   </div>
                 </div>
-                """.formatted(HtmlUtils.htmlEscape(companyName), paragraphs, replyButton);
+                """.formatted(HtmlUtils.htmlEscape(companyName), paragraphs, quickActions);
     }
 }
