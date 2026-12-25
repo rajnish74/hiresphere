@@ -217,7 +217,7 @@ public class OutreachSequenceService {
         logEntry.setSubject(subject);
 
         try {
-            mailerService.sendOutreachEmail(enrollment.getCandidateEmail(), subject, body, companyName);
+            mailerService.sendOutreachEmail(enrollment.getCandidateEmail(), subject, body, companyName, enrollment.getReplyToken());
             logEntry.setStatus("SENT");
             deliveryLogRepository.save(logEntry);
 
@@ -293,6 +293,8 @@ public class OutreachSequenceService {
                 e.getStatus(),
                 e.getNextSendAt(),
                 e.getLastSentAt(),
+                e.getReplyMessage(),
+                e.getRepliedAt(),
                 e.getCreatedAt()
         );
     }

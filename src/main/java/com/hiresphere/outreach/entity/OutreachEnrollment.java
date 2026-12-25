@@ -12,6 +12,7 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.time.Instant;
+import java.util.UUID;
 
 @Entity
 @Table(name = "outreach_enrollments")
@@ -47,6 +48,15 @@ public class OutreachEnrollment {
     @Column(name = "last_sent_at")
     private Instant lastSentAt;
 
+    @Column(name = "reply_token", length = 64, unique = true)
+    private String replyToken;
+
+    @Column(name = "reply_message", columnDefinition = "text")
+    private String replyMessage;
+
+    @Column(name = "replied_at")
+    private Instant repliedAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -61,6 +71,9 @@ public class OutreachEnrollment {
         Instant now = Instant.now();
         this.createdAt = now;
         this.updatedAt = now;
+        if (this.replyToken == null || this.replyToken.isBlank()) {
+            this.replyToken = UUID.randomUUID().toString().replace("-", "");
+        }
     }
 
     @PreUpdate

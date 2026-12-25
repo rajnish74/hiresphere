@@ -12,6 +12,8 @@ public record OutreachEnrollmentDto(
         String status,
         Instant nextSendAt,
         Instant lastSentAt,
+        String replyMessage,
+        Instant repliedAt,
         Instant createdAt
 ) {
 }
