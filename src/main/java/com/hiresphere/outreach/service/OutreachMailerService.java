@@ -1,21 +1,15 @@
 package com.hiresphere.outreach.service;
 
-import com.hiresphere.config.EmailProperties;
-import jakarta.mail.internet.MimeMessage;
+import com.hiresphere.notification.service.EmailService;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.mail.javamail.JavaMailSender;
-import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 import org.springframework.web.util.HtmlUtils;
 
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class OutreachMailerService {
 
-    private final JavaMailSender mailSender;
-    private final EmailProperties emailProperties;
+    private final EmailService emailService;
 
     public String interpolate(String template, String candidateName, String companyName, String jobTitle) {
         if (template == null) return "";
@@ -26,20 +20,8 @@ public class OutreachMailerService {
     }
 
     public void sendOutreachEmail(String to, String subject, String plainBody, String companyName) throws Exception {
-        if (!emailProperties.enabled()) {
-            log.info("Email disabled, skipping outreach email to {}", to);
-            return;
-        }
-        String cleanSubject = subject.replaceAll("[\\r\\n]+", " ").trim();
         String htmlBody = toCleanHtml(plainBody, companyName);
-
-        MimeMessage message = mailSender.createMimeMessage();
-        MimeMessageHelper helper = new MimeMessageHelper(message, "UTF-8");
-        helper.setFrom(emailProperties.from());
-        helper.setTo(to);
-        helper.setSubject(cleanSubject);
-        helper.setText(htmlBody, true);
-        mailSender.send(message);
+        emailService.sendRawHtml(to, subject, htmlBody, "outreach-sequence");
     }
 
     private String toCleanHtml(String plainBody, String companyName) {

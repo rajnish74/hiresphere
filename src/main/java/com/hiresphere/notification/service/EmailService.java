@@ -62,11 +62,7 @@ public class EmailService {
         while (attempts < props.maxAttempts()) {
             attempts++;
             try {
-                if (brevoApiKey != null && !brevoApiKey.isBlank()) {
-                    deliverViaBrevo(to, cleanSubject, html);
-                } else {
-                    deliverViaSmtp(to, cleanSubject, html);
-                }
+                deliver(to, cleanSubject, html);
                 record(to, cleanSubject, template, EmailStatus.SENT, attempts, null);
                 return;
             } catch (Exception e) {
@@ -79,6 +75,29 @@ public class EmailService {
             }
         }
         record(to, cleanSubject, template, EmailStatus.FAILED, attempts, last);
+    }
+
+    public void sendRawHtml(String to, String subject, String html, String templateTag) throws Exception {
+        if (!props.enabled()) {
+            log.info("Email disabled, skipping '{}'", templateTag);
+            return;
+        }
+        String cleanSubject = subject.replaceAll("[\\r\\n]+", " ").trim();
+        try {
+            deliver(to, cleanSubject, html);
+            record(to, cleanSubject, templateTag, EmailStatus.SENT, 1, null);
+        } catch (Exception e) {
+            record(to, cleanSubject, templateTag, EmailStatus.FAILED, 1, e);
+            throw e;
+        }
+    }
+
+    private void deliver(String to, String subject, String html) throws Exception {
+        if (brevoApiKey != null && !brevoApiKey.isBlank()) {
+            deliverViaBrevo(to, subject, html);
+        } else {
+            deliverViaSmtp(to, subject, html);
+        }
     }
 
     private String render(String template, Map<String, Object> model) {
