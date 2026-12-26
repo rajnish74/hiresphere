@@ -180,3 +180,9 @@ app:
     github:
       client-id: ${GITHUB_CLIENT_ID:}
       client-secret: ${GITHUB_CLIENT_SECRET:}
+
+sentry:
+  dsn: ${SENTRY_DSN:}
+  environment: ${SENTRY_ENV:production}
+  traces-sample-rate: 0.2
+  exception-resolver-order: -2147483647

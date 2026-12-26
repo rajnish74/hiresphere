@@ -33,7 +33,7 @@ public class CorsConfig {
         CorsConfiguration config = new CorsConfiguration();
         config.setAllowedOrigins(props.allowedOrigins());
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-Request-Id", "Idempotency-Key", "X-API-Key"));
+        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-Request-Id", "Idempotency-Key", "X-API-Key", "sentry-trace", "baggage"));
         config.setExposedHeaders(List.of("X-Request-Id"));
         config.setAllowCredentials(false);
         config.setMaxAge(Duration.ofHours(1));
