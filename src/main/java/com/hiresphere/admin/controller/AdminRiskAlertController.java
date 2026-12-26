@@ -120,7 +120,7 @@ public class AdminRiskAlertController {
         }
 
         Long pendingCompanies = em.createQuery(
-                        "SELECT COUNT(c) FROM Company c WHERE c.status = :pending", Long.class)
+                        "SELECT COUNT(c) FROM Company c WHERE c.verificationStatus = :pending", Long.class)
                 .setParameter("pending", CompanyStatus.PENDING)
                 .getSingleResult();
 
