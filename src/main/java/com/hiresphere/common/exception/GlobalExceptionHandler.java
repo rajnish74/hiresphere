@@ -44,6 +44,11 @@ public class GlobalExceptionHandler {
                 "This record was modified by someone else. Please refresh and try again.", req, null);
     }
 
+    @ExceptionHandler(org.springframework.web.context.request.async.AsyncRequestNotUsableException.class)
+    public void handleClientDisconnect(org.springframework.web.context.request.async.AsyncRequestNotUsableException ex, HttpServletRequest req) {
+        log.debug("Client disconnected on {}", req.getRequestURI());
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleAny(Exception ex, HttpServletRequest req) {
         if (ex instanceof org.springframework.web.ErrorResponse springError) {

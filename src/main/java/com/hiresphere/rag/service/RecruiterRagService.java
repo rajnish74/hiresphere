@@ -100,12 +100,12 @@ public class RecruiterRagService {
                        a.status,
                        COALESCE(a.cover_letter, '') AS cover_letter,
                        COALESCE(cp.headline, '') AS headline,
-                       COALESCE(cp.bio, '') AS bio,
+                       COALESCE(cp.summary, '') AS bio,
                        COALESCE((
                            SELECT string_agg(s.name, ', ')
                            FROM candidate_skills cs
                            JOIN skills s ON s.id = cs.skill_id
-                           WHERE cs.candidate_profile_id = cp.id
+                           WHERE cs.candidate_id = cp.id
                        ), '') AS skills_csv
                 FROM job_applications a
                 JOIN jobs j ON j.id = a.job_id
