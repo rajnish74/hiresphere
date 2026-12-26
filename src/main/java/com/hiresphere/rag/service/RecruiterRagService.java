@@ -107,10 +107,10 @@ public class RecruiterRagService {
                            JOIN skills s ON s.id = cs.skill_id
                            WHERE cs.candidate_id = cp.id
                        ), '') AS skills_csv
-                FROM job_applications a
+                FROM applications a
                 JOIN jobs j ON j.id = a.job_id
-                JOIN users u ON u.id = a.candidate_id
-                LEFT JOIN candidate_profiles cp ON cp.user_id = a.candidate_id
+                JOIN users u ON u.id = a.candidate_user_id
+                LEFT JOIN candidate_profiles cp ON cp.user_id = a.candidate_user_id
                 WHERE j.company_id = ? AND a.deleted = false
                 ORDER BY a.created_at DESC
                 LIMIT 200
