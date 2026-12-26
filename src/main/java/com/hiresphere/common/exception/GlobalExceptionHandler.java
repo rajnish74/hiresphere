@@ -20,6 +20,9 @@ import java.util.Map;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hiresphere.admin.service.SystemErrorLogService systemErrorLogService;
+
     @ExceptionHandler(AppException.class)
     public ResponseEntity<ErrorResponse> handleApp(AppException ex, HttpServletRequest req) {
         return build(ex.getStatus(), ex.getMessage(), req, null);
@@ -48,6 +51,9 @@ public class GlobalExceptionHandler {
             return build(status, status.getReasonPhrase(), req, null);
         }
         log.error("Unexpected error on {}", req.getRequestURI(), ex);
+        if (systemErrorLogService != null) {
+            systemErrorLogService.recordServerError(req, ex, MDC.get(RequestIdFilter.MDC_KEY));
+        }
         return build(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong", req, null);
     }
 
