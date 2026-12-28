@@ -106,12 +106,10 @@ public class SupportTicketService {
 
     private void sendAcknowledgementEmail(SupportTicketDto t) {
         try {
-            String html = "<p>Hi <strong>" + esc(t.userName()) + "</strong>,</p>"
-                    + "<p>We received your support request <strong>" + esc(t.ticketCode()) + "</strong>.</p>"
-                    + "<p><strong>Category:</strong> " + esc(t.category()) + "<br/>"
-                    + "<strong>Priority:</strong> " + esc(t.priority()) + "<br/>"
-                    + "<strong>Subject:</strong> " + esc(t.subject()) + "</p>"
-                    + "<p>Our HireSphere Support Team will review it and respond shortly.</p>";
+            String url = "RECRUITER".equals(t.userRole())
+                    ? "https://hiresphere-frontend-xi.vercel.app/recruiter/support"
+                    : "https://hiresphere-frontend-xi.vercel.app/support";
+            String html = SupportEmailTemplates.receivedHtml(t, url);
             emailService.sendRawHtml(t.userEmail(), "[" + t.ticketCode() + "] Support Ticket Received: " + t.subject(),
                     html, "support-ticket-received");
         } catch (Exception e) {
@@ -121,13 +119,10 @@ public class SupportTicketService {
 
     private void sendReplyEmail(SupportTicketDto t) {
         try {
-            String replyHtml = esc(t.adminReply()).replace(String.valueOf((char) 10), "<br/>");
-            String html = "<p>Hi <strong>" + esc(t.userName()) + "</strong>,</p>"
-                    + "<p>Your support ticket <strong>" + esc(t.ticketCode()) + "</strong> has been updated.</p>"
-                    + "<p><strong>Status:</strong> " + esc(t.status()) + "<br/>"
-                    + "<strong>Subject:</strong> " + esc(t.subject()) + "</p>"
-                    + "<p><strong>Support Team Response:</strong></p>"
-                    + "<blockquote>" + replyHtml + "</blockquote>";
+            String url = "RECRUITER".equals(t.userRole())
+                    ? "https://hiresphere-frontend-xi.vercel.app/recruiter/support"
+                    : "https://hiresphere-frontend-xi.vercel.app/support";
+            String html = SupportEmailTemplates.replyHtml(t, url);
             emailService.sendRawHtml(t.userEmail(), "[" + t.ticketCode() + "] Ticket " + t.status() + ": " + t.subject(),
                     html, "support-ticket-reply");
         } catch (Exception e) {
