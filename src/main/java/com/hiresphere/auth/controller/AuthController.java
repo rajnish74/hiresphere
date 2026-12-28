@@ -46,8 +46,13 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
-    public ApiResponse<Void> logout(@Valid @RequestBody RefreshTokenRequest request) {
+    public ApiResponse<Void> logout(@Valid @RequestBody RefreshTokenRequest request,
+                                    @AuthenticationPrincipal Jwt jwt,
+                                    HttpServletRequest http) {
         authService.logout(request.refreshToken());
+        if (jwt != null) {
+            authService.recordLogoutAudit(Long.valueOf(jwt.getSubject()), http.getRemoteAddr());
+        }
         return ApiResponse.<Void>ok("Logged out", null);
     }
 

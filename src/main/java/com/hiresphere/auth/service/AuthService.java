@@ -22,6 +22,10 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.hiresphere.admin.entity.AuditAction;
+import com.hiresphere.admin.entity.AuditTargetType;
+import com.hiresphere.admin.service.AuditService;
+import org.springframework.beans.factory.annotation.Autowired;
 import java.time.Duration;
 import java.time.Instant;
 
@@ -40,6 +44,9 @@ public class AuthService {
     private final UserMfaRepository userMfaRepository;
     private final MfaChallengeStore mfaChallengeStore;
     private final ApplicationEventPublisher events;
+
+    @Autowired(required = false)
+    private AuditService auditService;
 
     private String dummyHash;
 
@@ -83,6 +90,10 @@ public class AuthService {
 
         if (user == null || !passwordOk) {
             loginAttemptService.recordFailure(key);
+            if (user != null && auditService != null) {
+                auditService.recordIndependent(user.getId(), AuditAction.USER_LOGIN_FAILED,
+                        AuditTargetType.USER, user.getId(), "Failed login from IP " + clientIp);
+            }
             throw new AppException(HttpStatus.UNAUTHORIZED, "Invalid email or password");
         }
         if (!user.isEnabled()) {
@@ -100,6 +111,10 @@ public class AuthService {
 
         Instant now = Instant.now();
         userRepository.touchLastLogin(user.getId(), now, now.minus(LAST_LOGIN_THROTTLE));
+        if (auditService != null) {
+            auditService.recordIndependent(user.getId(), AuditAction.USER_LOGIN,
+                    AuditTargetType.USER, user.getId(), "Signed in (" + user.getRole() + ") from IP " + clientIp);
+        }
 
         return buildResponse(user, refreshTokenService.issueNewFamily(user.getId()));
     }
@@ -128,6 +143,13 @@ public class AuthService {
         return buildResponse(user, rotation.refreshToken());
     }
 
+    public void recordLogoutAudit(Long userId, String clientIp) {
+        if (userId != null && auditService != null) {
+            auditService.recordIndependent(userId, AuditAction.USER_LOGOUT,
+                    AuditTargetType.USER, userId, "Signed out from IP " + clientIp);
+        }
+    }
+
     public void logout(String rawRefreshToken) {
         refreshTokenService.revoke(rawRefreshToken);
     }
@@ -139,6 +161,10 @@ public class AuthService {
         user.invalidateSessions();
         refreshTokenService.revokeAllForUser(userId);
         events.publishEvent(new SessionsInvalidatedEvent(userId));
+        if (auditService != null) {
+            auditService.recordIndependent(userId, AuditAction.USER_LOGOUT,
+                    AuditTargetType.USER, userId, "Signed out from all devices");
+        }
     }
 
     private AuthResponse buildResponse(User user, String refreshToken) {

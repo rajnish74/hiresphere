@@ -32,6 +32,16 @@ public class AuditService {
         repository.save(AuditLog.of(actorId, action, targetType, targetId, details));
     }
 
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordIndependent(Long actorId, AuditAction action, AuditTargetType targetType,
+                                  Long targetId, String details) {
+        try {
+            repository.save(AuditLog.of(actorId, action, targetType, targetId, details));
+        } catch (Exception ignored) {
+        }
+    }
+
     @Transactional(readOnly = true)
     public PageResponse<AuditLogResponse> list(AuditAction action, AuditTargetType targetType, Long targetId,
                                                Long actorId, int page, int size) {
