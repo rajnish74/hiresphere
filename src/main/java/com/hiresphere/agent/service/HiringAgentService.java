@@ -216,15 +216,18 @@ public class HiringAgentService {
     }
 
     private List<StoredDoc> loadDocs(Long companyId, Long jobId) {
+        String baseSql = "SELECT r.entity_id, r.job_id, r.title, r.subtitle, r.content_text, r.embedding_json "
+                + "FROM rag_documents r "
+                + "JOIN applications a ON a.id = r.entity_id "
+                + "WHERE r.company_id = ? AND r.entity_type = 'APPLICATION' "
+                + "AND a.deleted = false AND a.status NOT IN ('HIRED', 'REJECTED', 'WITHDRAWN')";
         if (jobId != null) {
-            return jdbc.query(
-                    "SELECT entity_id, job_id, title, subtitle, content_text, embedding_json FROM rag_documents WHERE company_id = ? AND entity_type = 'APPLICATION' AND job_id = ?",
+            return jdbc.query(baseSql + " AND r.job_id = ?",
                     (rs, i) -> new StoredDoc(rs.getLong(1), rs.getObject(2) != null ? rs.getLong(2) : null,
                             rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6)),
                     companyId, jobId);
         }
-        return jdbc.query(
-                "SELECT entity_id, job_id, title, subtitle, content_text, embedding_json FROM rag_documents WHERE company_id = ? AND entity_type = 'APPLICATION'",
+        return jdbc.query(baseSql,
                 (rs, i) -> new StoredDoc(rs.getLong(1), rs.getObject(2) != null ? rs.getLong(2) : null,
                         rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6)),
                 companyId);
@@ -243,7 +246,16 @@ public class HiringAgentService {
 
     private static String textOr(JsonNode node, String field, String fallback) {
         if (node == null || !node.has(field) || node.get(field).isNull()) return fallback;
-        String val = node.get(field).asText("").trim();
+        JsonNode child = node.get(field);
+        if (child.isArray()) {
+            List<String> parts = new ArrayList<>();
+            for (JsonNode item : child) {
+                String t = item.asText("").trim();
+                if (!t.isEmpty()) parts.add(t);
+            }
+            return parts.isEmpty() ? fallback : String.join(" · ", parts);
+        }
+        String val = child.asText("").trim();
         return val.isEmpty() ? fallback : val;
     }
 
