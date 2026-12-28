@@ -12,6 +12,7 @@ import com.hiresphere.job.entity.JobReport;
 import com.hiresphere.job.entity.JobReportReason;
 import com.hiresphere.job.entity.JobReportStatus;
 import com.hiresphere.job.event.JobReportClosedEvent;
+import com.hiresphere.job.event.JobReportSubmittedEvent;
 import com.hiresphere.job.repository.JobReportRepository;
 import com.hiresphere.user.dto.UserResponse;
 import com.hiresphere.user.service.UserService;
@@ -73,6 +74,7 @@ public class JobReportService {
         } catch (DataIntegrityViolationException e) {
             throw new DuplicateResourceException("You have already reported this job");   // race: do tabs ek saath
         }
+        eventPublisher.publishEvent(new JobReportSubmittedEvent(userId, jobId, job.title()));
         return JobReportResponse.from(report);
     }
 

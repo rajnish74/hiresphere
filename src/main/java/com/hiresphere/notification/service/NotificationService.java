@@ -10,6 +10,7 @@ import com.hiresphere.config.EmailProperties;
 import com.hiresphere.job.entity.JobReportStatus;
 import com.hiresphere.job.event.JobHiddenEvent;
 import com.hiresphere.job.event.JobReportClosedEvent;
+import com.hiresphere.job.event.JobReportSubmittedEvent;
 import com.hiresphere.recruiter.entity.CompanyStatus;
 import com.hiresphere.recruiter.event.CompanyStatusChangedEvent;
 import com.hiresphere.recruiter.service.CompanyService;
@@ -203,6 +204,21 @@ public class NotificationService {
         model.put("jobTitle", e.jobTitle());
         model.put("resolved", e.outcome() == JobReportStatus.RESOLVED);
         model.put("link", props.frontendUrl() + "/my-reports");
-        sendToUser(e.reporterUserId(), "Update on your report: " + e.jobTitle(), "job-report-update", model);
+        String subj = (e.outcome() == JobReportStatus.RESOLVED ? "Report Resolved: " : "Report Reviewed: ") + e.jobTitle();
+        sendToUser(e.reporterUserId(), subj, "job-report-update", model);
+    }
+
+    public void onJobReportSubmitted(JobReportSubmittedEvent e) {
+        String link = props.frontendUrl() + "/my-reports";
+        String html = "<p>Thank you for reporting <strong>" + e.jobTitle() + "</strong>.</p>"
+                + "<p>Our Trust &amp; Safety team has received your report and will review the job posting shortly. "
+                + "We will notify you once our review is complete.</p>"
+                + "<p><a href=\"" + link + "\">Track your reports</a></p>";
+        emailOf(e.reporterUserId()).ifPresent(to -> {
+            try {
+                emailService.sendRawHtml(to, "Report Received: " + e.jobTitle(), html, "job-report-received");
+            } catch (Exception ignored) {
+            }
+        });
     }
 }
