@@ -53,6 +53,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleAny(Exception ex, HttpServletRequest req) {
         if (ex instanceof org.springframework.web.ErrorResponse springError) {
             HttpStatus status = HttpStatus.valueOf(springError.getStatusCode().value());
+            log.warn("Spring ErrorResponse {} on {} [{}]: {}", status.value(), req.getRequestURI(), ex.getClass().getSimpleName(), ex.getMessage());
             return build(status, status.getReasonPhrase(), req, null);
         }
         log.error("Unexpected error on {}", req.getRequestURI(), ex);
