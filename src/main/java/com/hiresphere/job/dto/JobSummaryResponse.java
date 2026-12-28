@@ -13,12 +13,14 @@ public record JobSummaryResponse(Long id,
                                  JobType jobType,
                                  WorkMode workMode,
                                  JobStatus status,
+                                 boolean hidden,
+                                 String moderationReason,
                                  Instant publishedAt,
                                  Instant expiresAt,
                                  Instant createdAt) {
 
     public static JobSummaryResponse from(Job j) {
         return new JobSummaryResponse(j.getId(), j.getTitle(), j.getLocation(), j.getJobType(), j.getWorkMode(),
-                j.getStatus(), j.getPublishedAt(), j.getExpiresAt(), j.getCreatedAt());
+                j.getStatus(), j.isHidden(), j.getModerationReason(), j.getPublishedAt(), j.getExpiresAt(), j.getCreatedAt());
     }
 }
