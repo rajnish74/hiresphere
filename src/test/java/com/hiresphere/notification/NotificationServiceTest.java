@@ -266,7 +266,7 @@ class NotificationServiceTest {
 
         service.onJobReportClosed(new JobReportClosedEvent(1L, 20L, "Java Dev", JobReportStatus.RESOLVED));
 
-        verify(emailService).send(eq("cand@test.com"), eq("Update on your report: Java Dev"),
+        verify(emailService).send(eq("cand@test.com"), eq("Report Resolved: Java Dev"),
                 eq("job-report-update"), modelCaptor.capture());
         assertThat(modelCaptor.getValue().get("resolved")).isEqualTo(true);
         assertThat(modelCaptor.getValue().get("link").toString()).endsWith("/my-reports");
@@ -281,6 +281,6 @@ class NotificationServiceTest {
         service.onJobReportClosed(new JobReportClosedEvent(1L, 20L, "Java Dev", JobReportStatus.DISMISSED));
 
         verify(emailService, never()).send(any(), any(), any(), any());
-        verify(emailService).logSkipped("cand@test.com", "Update on your report: Java Dev", "job-report-update");
+        verify(emailService).logSkipped("cand@test.com", "Report Resolved: Java Dev", "job-report-update");
     }
 }

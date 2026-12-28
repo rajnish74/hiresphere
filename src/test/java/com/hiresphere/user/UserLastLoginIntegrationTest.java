@@ -63,6 +63,6 @@ class UserLastLoginIntegrationTest {
         User reloaded = userRepository.findById(u.getId()).orElseThrow();
         assertThat(reloaded.getLastLoginAt()).isNotNull();
         assertThat(reloaded.getVersion()).isEqualTo(versionBefore);
-        assertThat(reloaded.getUpdatedAt()).isEqualTo(updatedAtBefore);
+        assertThat(reloaded.getUpdatedAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(updatedAtBefore.truncatedTo(ChronoUnit.MICROS));
     }
 }

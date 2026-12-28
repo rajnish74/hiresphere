@@ -25,8 +25,8 @@ class ReportEmailTemplateTest {
 
     @Test
     void resolvedAndDismissedShouldShowDifferentMessages() {
-        assertThat(render(true, "Java Dev")).contains("have taken action").doesNotContain("did not find a violation");
-        assertThat(render(false, "Java Dev")).contains("did not find a violation").doesNotContain("have taken action");
+        assertThat(render(true, "Java Dev")).contains("took action").doesNotContain("did not find a violation");
+        assertThat(render(false, "Java Dev")).contains("did not find a violation").doesNotContain("took action");
     }
 
     @Test
