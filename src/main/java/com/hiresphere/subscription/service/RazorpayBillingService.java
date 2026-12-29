@@ -46,6 +46,9 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class RazorpayBillingService {
 
+    @Value("${app.billing.allow-simulated:false}")
+    private boolean allowSimulated;
+
     private final BillingPaymentRepository paymentRepo;
     private final BillingWebhookEventRepository webhookEventRepo;
     private final SubscriptionService subscriptionService;
@@ -168,6 +171,9 @@ public class RazorpayBillingService {
             );
         }
 
+        if (isSimulated() && !allowSimulated) {
+            throw new AppException(HttpStatus.SERVICE_UNAVAILABLE, "Payments are not configured on this server.");
+        }
         String orderId = isSimulated()
                 ? "order_test_" + UUID.randomUUID().toString().replace("-", "").substring(0, 14)
                 : createRemoteRazorpayOrder(payablePaise, cleanKey, company.id(), plan.name(), cycle);
@@ -218,6 +224,9 @@ public class RazorpayBillingService {
             return subscriptionService.getOverview(recruiterUserId);
         }
 
+        if (isSimulated() && !allowSimulated) {
+            throw new AppException(HttpStatus.SERVICE_UNAVAILABLE, "Payments are not configured on this server.");
+        }
         if (!isSimulated()) {
             boolean valid = verifier.verifyCheckoutSignature(
                     req.razorpayOrderId(), req.razorpayPaymentId(), req.razorpaySignature(), keySecret);

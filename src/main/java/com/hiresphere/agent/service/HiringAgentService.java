@@ -44,7 +44,6 @@ public class HiringAgentService {
     private record ScoredDoc(StoredDoc doc, int matchPct) {}
     private record CandidateContact(Long applicationId, String candidateName, String email, String jobTitle) {}
 
-    @Transactional
     public HiringAgentResponse runWorkflow(Long recruiterUserId, RunHiringAgentRequest req) {
         long startAll = System.currentTimeMillis();
         var company = companyService.getOwnCompanySummary(recruiterUserId);
@@ -220,7 +219,7 @@ public class HiringAgentService {
                 + "FROM rag_documents r "
                 + "JOIN applications a ON a.id = r.entity_id "
                 + "WHERE r.company_id = ? AND r.entity_type = 'APPLICATION' "
-                + "AND a.deleted = false AND a.status NOT IN ('HIRED', 'REJECTED', 'WITHDRAWN')";
+                + "AND a.deleted = false AND a.status NOT IN ('HIRED', 'REJECTED', 'WITHDRAWN') ORDER BY r.updated_at DESC LIMIT 100";
         if (jobId != null) {
             return jdbc.query(baseSql + " AND r.job_id = ?",
                     (rs, i) -> new StoredDoc(rs.getLong(1), rs.getObject(2) != null ? rs.getLong(2) : null,

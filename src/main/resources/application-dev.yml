@@ -14,3 +14,6 @@ springdoc:
     enabled: true
   swagger-ui:
     enabled: true
+app:
+  billing:
+    allow-simulated: true

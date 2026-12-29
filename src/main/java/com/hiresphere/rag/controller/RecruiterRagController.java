@@ -9,6 +9,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import com.hiresphere.ratelimit.RateLimit;
+import com.hiresphere.ratelimit.RateLimitPolicy;
 import org.springframework.web.bind.annotation.*;
 
 @Tag(name = "Recruiter RAG Copilot", description = "Semantic vector search & grounded AI applicant comparison")
@@ -27,6 +29,7 @@ public class RecruiterRagController {
     }
 
     @Operation(summary = "Re-index all company applicants into the semantic RAG store (PII-redacted)")
+    @RateLimit(RateLimitPolicy.HEAVY_AI)
     @PostMapping("/sync")
     public ApiResponse<RecruiterRagService.SyncResult> sync(@AuthenticationPrincipal Jwt jwt) {
         return ApiResponse.ok(
@@ -36,6 +39,7 @@ public class RecruiterRagController {
     }
 
     @Operation(summary = "Ask a natural-language question grounded strictly in retrieved company applicants")
+    @RateLimit(RateLimitPolicy.HEAVY_AI)
     @PostMapping("/ask")
     public ApiResponse<RecruiterRagService.AskResponse> ask(
             @AuthenticationPrincipal Jwt jwt,

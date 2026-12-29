@@ -87,7 +87,6 @@ public class RecruiterRagService {
         return new RagStatus(count == null ? 0L : count, lastTs != null ? lastTs.toInstant() : null);
     }
 
-    @Transactional
     public SyncResult syncCompanyApplicants(Long recruiterUserId) {
         var company = companyService.getOwnCompanySummary(recruiterUserId);
         tenantGuard.assertSameTenant(company.id(), "RECRUITER_RAG");
@@ -113,7 +112,7 @@ public class RecruiterRagService {
                 LEFT JOIN candidate_profiles cp ON cp.user_id = a.candidate_user_id
                 WHERE j.company_id = ? AND a.deleted = false
                 ORDER BY a.created_at DESC
-                LIMIT 200
+                LIMIT 50
                 """, (rs, i) -> new RawApplicantRow(
                 rs.getLong("app_id"),
                 rs.getLong("job_id"),
@@ -161,7 +160,6 @@ public class RecruiterRagService {
         return new SyncResult(rows.size(), lastModel);
     }
 
-    @Transactional
     public AskResponse askCopilot(Long recruiterUserId, AskRequest req) {
         var company = companyService.getOwnCompanySummary(recruiterUserId);
         tenantGuard.assertSameTenant(company.id(), "RECRUITER_RAG");
@@ -239,6 +237,7 @@ public class RecruiterRagService {
                 SELECT entity_id, job_id, title, subtitle, content_text, embedding_json, embedding_model
                 FROM rag_documents
                 WHERE company_id = ? AND entity_type = 'APPLICATION'
+                ORDER BY updated_at DESC LIMIT 100
                 """, (rs, i) -> new StoredDoc(
                 rs.getLong("entity_id"),
                 rs.getObject("job_id") != null ? rs.getLong("job_id") : null,

@@ -7,6 +7,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import com.hiresphere.ratelimit.RateLimit;
+import com.hiresphere.ratelimit.RateLimitPolicy;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -21,6 +23,7 @@ public class PublicAnalyticsController {
     private final ProductAnalyticsService analyticsService;
 
     @Operation(summary = "Record a page view or product funnel event")
+    @RateLimit(RateLimitPolicy.PUBLIC)
     @PostMapping("/track")
     public ResponseEntity<Void> track(
             @RequestBody ProductAnalyticsService.TrackEventRequest request,

@@ -104,6 +104,7 @@ app:
 
   # Billing configuration
   billing:
+    allow-simulated: ${BILLING_ALLOW_SIMULATED:false}
     allow-test-plan-upgrades: ${BILLING_ALLOW_TEST_PLAN_UPGRADES:true}
 
   storage:

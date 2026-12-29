@@ -14,6 +14,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import com.hiresphere.ratelimit.RateLimit;
+import com.hiresphere.ratelimit.RateLimitPolicy;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -26,6 +28,7 @@ public class SupportTicketController {
     private final SupportTicketService supportService;
 
     @Operation(summary = "Submit a new support ticket (Candidate or Recruiter)")
+    @RateLimit(RateLimitPolicy.WRITE)
     @PostMapping("/api/v1/support/tickets")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<SupportTicketDto> create(@AuthenticationPrincipal Jwt jwt,

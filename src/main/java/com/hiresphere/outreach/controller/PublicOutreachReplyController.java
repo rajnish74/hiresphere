@@ -12,6 +12,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
+import com.hiresphere.ratelimit.RateLimit;
+import com.hiresphere.ratelimit.RateLimitPolicy;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.util.HtmlUtils;
 
@@ -54,6 +56,7 @@ public class PublicOutreachReplyController {
     ) {}
 
     @Operation(summary = "Load outreach invite details for candidate reply page")
+    @RateLimit(RateLimitPolicy.PUBLIC)
     @GetMapping("/{token}")
     public ApiResponse<ReplyContextDto> getContext(@PathVariable String token) {
         EnrollmentMeta meta = findByToken(token);
@@ -69,6 +72,7 @@ public class PublicOutreachReplyController {
     }
 
     @Operation(summary = "Submit candidate reply, auto-stop follow-up steps, and alert recruiter")
+    @RateLimit(RateLimitPolicy.PUBLIC)
     @PostMapping("/{token}")
     @Transactional
     public ApiResponse<ReplyContextDto> submitReply(

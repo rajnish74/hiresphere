@@ -1,5 +1,8 @@
 package com.hiresphere.apikey.controller;
 
+import com.hiresphere.ratelimit.RateLimit;
+import com.hiresphere.ratelimit.RateLimitPolicy;
+
 import com.hiresphere.apikey.service.ApiKeyService;
 import com.hiresphere.common.dto.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -53,6 +56,7 @@ public class ExternalPublicApiController {
     ) {}
 
     @Operation(summary = "Verify API key validity and view company scope")
+    @RateLimit(RateLimitPolicy.PUBLIC)
     @GetMapping("/whoami")
     public ApiResponse<WhoAmIResponse> whoAmI(
             @RequestHeader(value = "X-API-Key", required = false) String apiKey) {
@@ -63,6 +67,7 @@ public class ExternalPublicApiController {
     }
 
     @Operation(summary = "List published jobs for the API key's company (requires JOBS_READ)")
+    @RateLimit(RateLimitPolicy.PUBLIC)
     @GetMapping("/jobs")
     public ApiResponse<List<ExternalJobItem>> listJobs(
             @RequestHeader(value = "X-API-Key", required = false) String apiKey) {
@@ -89,6 +94,7 @@ public class ExternalPublicApiController {
     }
 
     @Operation(summary = "List recent applications for the API key's company (requires APPLICATIONS_READ)")
+    @RateLimit(RateLimitPolicy.PUBLIC)
     @GetMapping("/applications")
     public ApiResponse<List<ExternalApplicationItem>> listApplications(
             @RequestHeader(value = "X-API-Key", required = false) String apiKey) {
@@ -96,9 +102,9 @@ public class ExternalPublicApiController {
         List<ExternalApplicationItem> apps = jdbc.query("""
                 SELECT a.id, a.job_id, j.title AS job_title, u.full_name AS candidate_name,
                        a.status, a.created_at
-                FROM job_applications a
+                FROM applications a
                 JOIN jobs j ON j.id = a.job_id
-                JOIN users u ON u.id = a.candidate_id
+                JOIN users u ON u.id = a.candidate_user_id
                 WHERE j.company_id = ? AND a.deleted = false
                 ORDER BY a.created_at DESC
                 LIMIT 100
